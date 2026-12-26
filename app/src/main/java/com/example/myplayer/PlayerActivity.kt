@@ -74,6 +74,11 @@ class PlayerActivity : Activity() {
         view = PlayerView(this)
         view.player = player
         view.useController = false
+        view.setBackgroundColor(Color.BLACK)
+        view.setShutterBackgroundColor(Color.BLACK)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
         list = intent.getStringArrayExtra("list") ?: arrayOf()
         build()
         showInfo()
@@ -231,24 +236,7 @@ class PlayerActivity : Activity() {
             else if (b < 0 && player.currentPosition > a) { b = player.currentPosition; t.text = "A-B ✓\nClear" }
             else { a = -1; b = -1; t.text = "A-B\nRepeat" }
         })
-        first.addView(tile("1x", "Speed") { t ->
-            val names = arrayOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x")
-            AlertDialog.Builder(this).setTitle("Speed").setItems(names) { _, i ->
-                player.setPlaybackSpeed(names[i].dropLast(1).toFloat())
-                t.text = "${names[i]}\nSpeed"
-            }.show()
-        })
-        val second = LinearLayout(this)
-        second.addView(tile("♫", "Audio") { _ -> chooseTrack(C.TRACK_TYPE_AUDIO) })
-        second.addView(tile("CC", "Subtitle") { _ -> chooseTrack(C.TRACK_TYPE_TEXT) })
-        second.addView(tile("⟳", "Rotate") { _ ->
-            requestedOrientation =
-                if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        })
         panel.addView(first)
-        panel.addView(second)
         val panelAt = LinearLayout.LayoutParams(-2, -2)
         panelAt.gravity = Gravity.END
         panelAt.topMargin = dp(8)
@@ -261,9 +249,11 @@ class PlayerActivity : Activity() {
         volume.max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         controls.addView(slider("☀", brightness) { v ->
             window.attributes = window.attributes.apply { screenBrightness = v.coerceAtLeast(1) / 100f }
-        }, FrameLayout.LayoutParams(dp(48), -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        }, FrameLayout.LayoutParams(dp(48), -2, Gravity.START or Gravity.CENTER_VERTICAL)
+            .apply { bottomMargin = dp(70) })
         volumeBox = slider("🔊", volume) { v -> audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0) }
-        controls.addView(volumeBox, FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL))
+        controls.addView(volumeBox, FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL)
+            .apply { bottomMargin = dp(70) })
 
         val bottom = capsule()
         bottom.orientation = LinearLayout.VERTICAL
@@ -291,23 +281,50 @@ class PlayerActivity : Activity() {
 
         val row = LinearLayout(this)
         row.gravity = Gravity.CENTER
-        row.addView(button("lock") { locked = true })
-        row.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
         row.addView(button("prev") { step(-1) })
         row.addView(button("rewind", 48) { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) })
-        playButton = button("pause", 56) { if (player.playWhenReady) player.pause() else player.play() }
+        playButton = button("pause", 52) { if (player.playWhenReady) player.pause() else player.play() }
         playButton.background = shape(accent)
         row.addView(playButton)
         row.addView(button("forward", 48) { player.seekTo(player.currentPosition + 10_000) })
         row.addView(button("next") { step(1) })
-        row.addView(Space(this), LinearLayout.LayoutParams(0, 1, 1f))
-        row.addView(button("fit") {
+        bottom.addView(row, LinearLayout.LayoutParams(-1, -2))
+        val options = LinearLayout(this)
+        fun add(child: View) {
+            val cell = FrameLayout(this)
+            cell.addView(child, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
+            options.addView(cell, LinearLayout.LayoutParams(0, dp(44), 1f))
+        }
+        fun round(name: String, action: () -> Unit) = button(name, 40, action).apply {
+            background = shape(0x337C4DFF)
+        }
+        add(round("lock") { locked = true })
+        add(round("rotate") {
+            requestedOrientation =
+                if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        })
+        add(round("audio") { chooseTrack(C.TRACK_TYPE_AUDIO) })
+        val speed = label("1x")
+        speed.background = shape(0x337C4DFF)
+        speed.setOnClickListener {
+            val names = arrayOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x")
+            AlertDialog.Builder(this).setTitle("Speed").setItems(names) { _, i ->
+                player.setPlaybackSpeed(names[i].dropLast(1).toFloat())
+                speed.text = names[i]
+            }.show()
+            showControls()
+        }
+        add(speed)
+        add(round("subtitle") { chooseTrack(C.TRACK_TYPE_TEXT) })
+        add(round("fit") {
             view.resizeMode =
                 if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT)
                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
         })
-        bottom.addView(row, LinearLayout.LayoutParams(-1, -2))
+        bottom.addView(options, LinearLayout.LayoutParams(-1, -2))
         controls.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         controls.setPadding(dp(24), dp(16), dp(24), dp(16))
 
@@ -338,9 +355,9 @@ class PlayerActivity : Activity() {
         })
         val holder = FrameLayout(this)
         holder.clipChildren = false
-        holder.addView(bar, FrameLayout.LayoutParams(dp(130), dp(36), Gravity.CENTER))
+        holder.addView(bar, FrameLayout.LayoutParams(dp(100), dp(36), Gravity.CENTER))
         box.clipChildren = false
-        box.addView(holder, LinearLayout.LayoutParams(dp(36), dp(130)))
+        box.addView(holder, LinearLayout.LayoutParams(dp(36), dp(100)))
         return box
     }
 
