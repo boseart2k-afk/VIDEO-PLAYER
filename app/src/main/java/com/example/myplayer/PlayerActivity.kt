@@ -37,6 +37,8 @@ class PlayerActivity : Activity() {
     private lateinit var now: TextView
     private lateinit var total: TextView
     private var locked = false
+    private val sized = mutableListOf<View>()
+    private val edges = mutableListOf<View>()
     private lateinit var hud: TextView
     private val hideHud = Runnable { hud.visibility = View.GONE }
     private var dragging = false
@@ -48,7 +50,11 @@ class PlayerActivity : Activity() {
     private lateinit var panel: LinearLayout
     private val audio by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
     private val sleep = Runnable { player.pause() }
-    private val hide = Runnable { controls.visibility = View.GONE; unlock.visibility = View.GONE }
+    private val hide = Runnable {
+        controls.visibility = View.GONE
+        unlock.visibility = View.GONE
+        liftSubtitles(false)
+    }
     private val tick = object : Runnable {
         override fun run() {
             val length = player.duration.coerceAtLeast(0)
@@ -82,7 +88,12 @@ class PlayerActivity : Activity() {
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
         list = intent.getStringArrayExtra("list") ?: arrayOf()
+        if (android.os.Build.VERSION.SDK_INT >= 28) window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
         build()
+        resize()
         showInfo()
         setupGestures()
         player.setMediaItem(MediaItem.fromUri(video), prefs.getLong(video.toString(), 0))
@@ -296,7 +307,8 @@ class PlayerActivity : Activity() {
         fun add(child: View, size: Int = 40, weight: Float = 1f) {
             val cell = FrameLayout(this)
             cell.addView(child, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
-            row.addView(cell, LinearLayout.LayoutParams(0, dp(60), weight))
+            row.addView(cell, LinearLayout.LayoutParams(0, -2, weight))
+            sized += child
         }
         add(button("lock", 40) { locked = true })
         add(button("rewind", 40) { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) })
@@ -327,6 +339,7 @@ class PlayerActivity : Activity() {
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
         })
         bottom.addView(row, LinearLayout.LayoutParams(-1, -2))
+        edges += listOf(top, bottom)
         controls.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
 
         unlock = button("lock", 56) { locked = false }
@@ -342,6 +355,24 @@ class PlayerActivity : Activity() {
         root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(unlock, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
         setContentView(root)
+    }
+
+    private fun resize() {
+        val wide = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        for (child in sized) {
+            val size = if (child === playButton) { if (wide) 76 else 56 } else { if (wide) 56 else 42 }
+            child.layoutParams = FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER)
+            if (child is ImageView) dp(size / 5).let { child.setPadding(it, it, it, it) }
+            if (child is TextView) child.textSize = if (wide) 18f else 14f
+        }
+        // keeps the buttons clear of the notch and rounded corners
+        val side = dp(if (wide) 36 else 8)
+        for (edge in edges) edge.setPadding(side, edge.paddingTop, side, edge.paddingBottom)
+    }
+
+    override fun onConfigurationChanged(config: Configuration) {
+        super.onConfigurationChanged(config)
+        if (::controls.isInitialized) resize()
     }
 
     private fun showInfo() {
@@ -371,7 +402,12 @@ class PlayerActivity : Activity() {
         showInfo()
     }
 
+    private fun liftSubtitles(up: Boolean) {
+        view.subtitleView?.setBottomPaddingFraction(if (up) 0.32f else 0.08f)
+    }
+
     private fun showControls() {
+        liftSubtitles(!locked)
         handler.removeCallbacks(hide)
         controls.visibility = if (locked) View.GONE else View.VISIBLE
         unlock.visibility = if (locked) View.VISIBLE else View.GONE
@@ -381,35 +417,56 @@ class PlayerActivity : Activity() {
     override fun onWindowFocusChanged(focus: Boolean) {
         super.onWindowFocusChanged(focus)
         if (focus) window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+    }
+
+    private fun trackName(f: Format, number: Int): String {
+        val code = f.language
+        val language = if (code == null || code == "und") "Track $number"
+            else java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.ENGLISH)
+        val codec = when (f.sampleMimeType) {
+            MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "DD+"
+            MimeTypes.AUDIO_AC3 -> "DD"
+            MimeTypes.AUDIO_AAC -> "AAC"
+            MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD -> "DTS"
+            else -> ""
+        }
+        val channels = when (f.channelCount) { 2 -> "2.0"; 6 -> "5.1"; 8 -> "7.1"; else -> "" }
+        val info = "$codec $channels".trim()
+        val first = if (info.isEmpty()) language else "$language  •  $info"
+        return f.label?.let { "$first\n$it" } ?: first
     }
 
     private fun chooseTrack(type: Int) {
         val labels = mutableListOf("Off")
         val choices = mutableListOf<Pair<TrackGroup, Int>>()
+        var selected = 0
         for (group in player.currentTracks.groups.filter { it.type == type }) {
             for (i in 0 until group.length) {
                 if (!group.isTrackSupported(i)) continue
-                val f = group.getTrackFormat(i)
-                labels += f.label ?: f.language ?: "Track ${choices.size + 1}"
                 choices += group.mediaTrackGroup to i
+                labels += trackName(group.getTrackFormat(i), choices.size)
+                if (group.isTrackSelected(i)) selected = choices.size
             }
         }
         val isText = type == C.TRACK_TYPE_TEXT
-        if (isText) labels += "Open subtitle file…"
-        AlertDialog.Builder(this).setTitle(if (isText) "Subtitle" else "Audio track")
-            .setItems(labels.toTypedArray()) { _, i ->
-                if (isText && i == labels.lastIndex) {
-                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
-                } else {
-                    val p = player.trackSelectionParameters.buildUpon()
-                        .clearOverridesOfType(type).setTrackTypeDisabled(type, i == 0)
-                    if (i > 0) p.addOverride(
-                        TrackSelectionOverride(choices[i - 1].first, choices[i - 1].second))
-                    player.trackSelectionParameters = p.build()
-                }
-            }.show()
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(if (isText) "Subtitle" else "Audio track")
+            .setSingleChoiceItems(labels.toTypedArray(), selected) { d, i ->
+                val p = player.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(type).setTrackTypeDisabled(type, i == 0)
+                if (i > 0) p.addOverride(
+                    TrackSelectionOverride(choices[i - 1].first, choices[i - 1].second))
+                player.trackSelectionParameters = p.build()
+                d.dismiss()
+            }
+        if (isText) dialog.setNeutralButton("Open file") { _, _ ->
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
+        }
+        dialog.show()
     }
 
     // Left swipe up/down: brightness. Right: volume. Sideways: seek.
