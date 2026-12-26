@@ -36,6 +36,8 @@ class PlayerActivity : Activity() {
     private lateinit var now: TextView
     private lateinit var total: TextView
     private var locked = false
+    private lateinit var hud: TextView
+    private val hideHud = Runnable { hud.visibility = View.GONE }
     private var dragging = false
     private var a = -1L
     private var b = -1L
@@ -43,9 +45,6 @@ class PlayerActivity : Activity() {
     private lateinit var heading: TextView
     private lateinit var details: TextView
     private lateinit var panel: LinearLayout
-    private lateinit var brightness: SeekBar
-    private lateinit var volume: SeekBar
-    private lateinit var volumeBox: View
     private val audio by lazy { getSystemService(AUDIO_SERVICE) as AudioManager }
     private val sleep = Runnable { player.pause() }
     private val hide = Runnable { controls.visibility = View.GONE; unlock.visibility = View.GONE }
@@ -59,8 +58,6 @@ class PlayerActivity : Activity() {
                 now.text = time(player.currentPosition)
             }
             if (a >= 0 && b > a && player.currentPosition >= b) player.seekTo(a)
-            volume.progress = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-            brightness.progress = (window.attributes.screenBrightness.takeIf { it >= 0 } ?: 0.5f).times(100).toInt()
             playButton.setImageDrawable(icon(if (player.playWhenReady) "pause" else "play"))
             handler.postDelayed(this, 300)
         }
@@ -147,8 +144,17 @@ class PlayerActivity : Activity() {
                     c.drawRoundRect(6f, 5f, 10f, 19f, 1f, 1f, p)
                     c.drawRoundRect(14f, 5f, 18f, 19f, 1f, 1f, p)
                 }
-                "forward" -> { triangle(3f, 9f); triangle(12f, 9f) }
-                "rewind" -> { c.scale(-1f, 1f, 12f, 12f); triangle(3f, 9f); triangle(12f, 9f) }
+                "forward", "rewind" -> {
+                    val ahead = name == "forward"
+                    c.drawArc(4f, 4f, 20f, 20f, if (ahead) -50f else -90f, 320f, false, p)
+                    val x = if (ahead) 17f else 7f
+                    val d = if (ahead) -4f else 4f
+                    line(x, 5.9f, x + d, 5.9f); line(x, 5.9f, x, 2f)
+                    p.style = Paint.Style.FILL
+                    p.textSize = 7f
+                    p.textAlign = Paint.Align.CENTER
+                    c.drawText("10", 12f, 14.5f, p)
+                }
                 "audio" -> {
                     line(12f, 4f, 12f, 17f); line(12f, 4f, 18f, 7f)
                     p.style = Paint.Style.FILL; c.drawCircle(9f, 17f, 3.5f, p)
@@ -190,40 +196,52 @@ class PlayerActivity : Activity() {
         setOnClickListener { action(); showControls() }
     }
 
+    private fun fade(from: GradientDrawable.Orientation) =
+        GradientDrawable(from, intArrayOf(0xCC000000.toInt(), 0))
+
     private fun build() {
         controls = FrameLayout(this)
+
         val top = LinearLayout(this)
         top.orientation = LinearLayout.VERTICAL
-        val heading = capsule()
-        heading.addView(button("back") { finish() })
+        top.background = fade(GradientDrawable.Orientation.TOP_BOTTOM)
+        top.setPadding(dp(8), dp(12), dp(8), dp(24))
+        val bar = capsule()
+        bar.background = null
+        bar.addView(button("back", 40) { finish() })
         val words = LinearLayout(this)
         words.orientation = LinearLayout.VERTICAL
-        this.heading = label("")
+        heading = label("")
         details = label("")
         details.textSize = 11f
         details.setTextColor(Color.LTGRAY)
-        for (t in listOf(this.heading, details)) {
+        for (t in listOf(heading, details)) {
             t.maxLines = 1
             t.ellipsize = android.text.TextUtils.TruncateAt.END
             t.gravity = Gravity.START
             words.addView(t)
         }
-        heading.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-        heading.addView(button("more") {
-            panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
-            volumeBox.visibility = if (panel.visibility == View.VISIBLE) View.INVISIBLE else View.VISIBLE
+        bar.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+        bar.addView(button("audio", 40) { chooseTrack(C.TRACK_TYPE_AUDIO) })
+        bar.addView(button("subtitle", 40) { chooseTrack(C.TRACK_TYPE_TEXT) })
+        bar.addView(button("rotate", 40) {
+            requestedOrientation =
+                if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         })
-        top.addView(heading)
+        bar.addView(button("more", 40) {
+            panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        })
+        top.addView(bar)
 
         panel = capsule()
-        panel.orientation = LinearLayout.VERTICAL
         panel.visibility = View.GONE
-        fun tile(mark: String, text: String, action: (TextView) -> Unit) = label("$mark\n$text").apply {
-            layoutParams = LinearLayout.LayoutParams(dp(78), dp(58))
+        fun tile(value: String, action: (TextView) -> Unit) = label(value).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(84), dp(52))
             setOnClickListener { action(this); showControls() }
         }
-        val first = LinearLayout(this)
-        first.addView(tile("◷", "Sleep") { _ ->
+        panel.addView(tile("Sleep\ntimer") { _ ->
             val minutes = intArrayOf(0, 15, 30, 60)
             AlertDialog.Builder(this).setTitle("Sleep timer")
                 .setItems(arrayOf("Off", "15 min", "30 min", "60 min")) { _, i ->
@@ -231,48 +249,37 @@ class PlayerActivity : Activity() {
                     if (i > 0) handler.postDelayed(sleep, minutes[i] * 60_000L)
                 }.show()
         })
-        first.addView(tile("A-B", "Repeat") { t ->
-            if (a < 0) { a = player.currentPosition; t.text = "A-…\nSet B" }
-            else if (b < 0 && player.currentPosition > a) { b = player.currentPosition; t.text = "A-B ✓\nClear" }
+        panel.addView(tile("A-B\nRepeat") { t ->
+            if (a < 0) { a = player.currentPosition; t.text = "Set B" }
+            else if (b < 0 && player.currentPosition > a) { b = player.currentPosition; t.text = "Clear\nA-B" }
             else { a = -1; b = -1; t.text = "A-B\nRepeat" }
         })
-        panel.addView(first)
         val panelAt = LinearLayout.LayoutParams(-2, -2)
         panelAt.gravity = Gravity.END
-        panelAt.topMargin = dp(8)
         top.addView(panel, panelAt)
         controls.addView(top, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
-        brightness = SeekBar(this)
-        brightness.max = 100
-        volume = SeekBar(this)
-        volume.max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-        controls.addView(slider("☀", brightness) { v ->
-            window.attributes = window.attributes.apply { screenBrightness = v.coerceAtLeast(1) / 100f }
-        }, FrameLayout.LayoutParams(dp(48), -2, Gravity.START or Gravity.CENTER_VERTICAL)
-            .apply { bottomMargin = dp(70) })
-        volumeBox = slider("🔊", volume) { v -> audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0) }
-        controls.addView(volumeBox, FrameLayout.LayoutParams(dp(48), -2, Gravity.END or Gravity.CENTER_VERTICAL)
-            .apply { bottomMargin = dp(70) })
-
-        val bottom = capsule()
+        val bottom = LinearLayout(this)
         bottom.orientation = LinearLayout.VERTICAL
+        bottom.background = fade(GradientDrawable.Orientation.BOTTOM_TOP)
+        bottom.setPadding(dp(8), dp(32), dp(8), dp(12))
+        bottom.isClickable = true
         val timeline = LinearLayout(this)
         timeline.gravity = Gravity.CENTER_VERTICAL
         now = label("00:00")
         total = label("00:00")
         seek = SeekBar(this)
         seek.progressTintList = android.content.res.ColorStateList.valueOf(accent)
-        seek.thumbTintList = android.content.res.ColorStateList.valueOf(accent)
+        seek.thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+            override fun onProgressChanged(s: SeekBar, value: Int, fromUser: Boolean) {
                 if (fromUser) { player.seekTo(value.toLong()); now.text = time(value.toLong()) }
             }
-            override fun onStartTrackingTouch(bar: SeekBar) {
+            override fun onStartTrackingTouch(s: SeekBar) {
                 dragging = true
                 handler.removeCallbacks(hide)
             }
-            override fun onStopTrackingTouch(bar: SeekBar) { dragging = false; showControls() }
+            override fun onStopTrackingTouch(s: SeekBar) { dragging = false; showControls() }
         })
         timeline.addView(now)
         timeline.addView(seek, LinearLayout.LayoutParams(0, -2, 1f))
@@ -280,34 +287,25 @@ class PlayerActivity : Activity() {
         bottom.addView(timeline, LinearLayout.LayoutParams(-1, -2))
 
         val row = LinearLayout(this)
-        row.gravity = Gravity.CENTER
-        row.addView(button("prev") { step(-1) })
-        row.addView(button("rewind", 48) { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) })
-        playButton = button("pause", 52) { if (player.playWhenReady) player.pause() else player.play() }
-        playButton.background = shape(accent)
-        row.addView(playButton)
-        row.addView(button("forward", 48) { player.seekTo(player.currentPosition + 10_000) })
-        row.addView(button("next") { step(1) })
-        bottom.addView(row, LinearLayout.LayoutParams(-1, -2))
-        val options = LinearLayout(this)
-        fun add(child: View) {
+        row.gravity = Gravity.CENTER_VERTICAL
+        fun add(child: View, size: Int = 40, weight: Float = 1f) {
             val cell = FrameLayout(this)
-            cell.addView(child, FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER))
-            options.addView(cell, LinearLayout.LayoutParams(0, dp(44), 1f))
+            cell.addView(child, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
+            row.addView(cell, LinearLayout.LayoutParams(0, dp(60), weight))
         }
-        fun round(name: String, action: () -> Unit) = button(name, 40, action).apply {
-            background = shape(0x337C4DFF)
+        add(button("lock", 40) { locked = true })
+        add(button("rewind", 40) { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) })
+        add(button("prev", 40) { step(-1) })
+        playButton = button("pause", 56) { if (player.playWhenReady) player.pause() else player.play() }
+        playButton.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setStroke(dp(2), accent)
         }
-        add(round("lock") { locked = true })
-        add(round("rotate") {
-            requestedOrientation =
-                if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        })
-        add(round("audio") { chooseTrack(C.TRACK_TYPE_AUDIO) })
+        add(playButton, 56, 1.4f)
+        add(button("next", 40) { step(1) })
+        add(button("forward", 40) { player.seekTo(player.currentPosition + 10_000) })
         val speed = label("1x")
-        speed.background = shape(0x337C4DFF)
+        speed.setPadding(0, 0, 0, 0)
         speed.setOnClickListener {
             val names = arrayOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x")
             AlertDialog.Builder(this).setTitle("Speed").setItems(names) { _, i ->
@@ -317,48 +315,28 @@ class PlayerActivity : Activity() {
             showControls()
         }
         add(speed)
-        add(round("subtitle") { chooseTrack(C.TRACK_TYPE_TEXT) })
-        add(round("fit") {
+        add(button("fit", 40) {
             view.resizeMode =
                 if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT)
                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
         })
-        bottom.addView(options, LinearLayout.LayoutParams(-1, -2))
+        bottom.addView(row, LinearLayout.LayoutParams(-1, -2))
         controls.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        controls.setPadding(dp(24), dp(16), dp(24), dp(16))
 
         unlock = button("lock", 56) { locked = false }
         unlock.background = shape(accent)
         unlock.visibility = View.GONE
+        hud = label("")
+        hud.background = shape(0xD9140F1F.toInt())
+        hud.setPadding(dp(18), dp(8), dp(18), dp(8))
+        hud.visibility = View.GONE
         val root = FrameLayout(this)
         root.addView(view)
         root.addView(controls)
+        root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
         root.addView(unlock, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
         setContentView(root)
-    }
-
-    private fun slider(mark: String, bar: SeekBar, change: (Int) -> Unit): View {
-        val box = capsule()
-        box.orientation = LinearLayout.VERTICAL
-        box.gravity = Gravity.CENTER_HORIZONTAL
-        box.addView(label(mark))
-        bar.rotation = -90f
-        bar.progressTintList = android.content.res.ColorStateList.valueOf(accent)
-        bar.thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
-        bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(s: SeekBar, value: Int, fromUser: Boolean) {
-                if (fromUser) change(value)
-            }
-            override fun onStartTrackingTouch(s: SeekBar) { handler.removeCallbacks(hide) }
-            override fun onStopTrackingTouch(s: SeekBar) { showControls() }
-        })
-        val holder = FrameLayout(this)
-        holder.clipChildren = false
-        holder.addView(bar, FrameLayout.LayoutParams(dp(100), dp(36), Gravity.CENTER))
-        box.clipChildren = false
-        box.addView(holder, LinearLayout.LayoutParams(dp(36), dp(100)))
-        return box
     }
 
     private fun showInfo() {
@@ -437,10 +415,11 @@ class PlayerActivity : Activity() {
         var startVolume = 0
         var startBright = 0.5f
         var startPosition = 0L
-        var toast: Toast? = null
         fun show(s: String) {
-            toast?.cancel()
-            toast = Toast.makeText(this, s, Toast.LENGTH_SHORT).also { it.show() }
+            hud.text = s
+            hud.visibility = View.VISIBLE
+            handler.removeCallbacks(hideHud)
+            handler.postDelayed(hideHud, 800)
         }
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean {
