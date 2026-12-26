@@ -391,7 +391,8 @@ class PlayerActivity : Activity() {
     private fun step(by: Int) {
         val i = list.indexOf(video.toString())
         if (i < 0 || i + by !in list.indices) return
-        prefs.edit().putLong(video.toString(), player.currentPosition).apply()
+        prefs.edit().putLong(video.toString(), player.currentPosition)
+            .putLong("at:$video", System.currentTimeMillis()).apply()
         video = Uri.parse(list[i + by])
         a = -1; b = -1
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -555,7 +556,8 @@ class PlayerActivity : Activity() {
         super.onStop()
         if (!::player.isInitialized) return
         val position = if (player.playbackState == Player.STATE_ENDED) 0 else player.currentPosition
-        prefs.edit().putLong(video.toString(), position).apply()
+        prefs.edit().putLong(video.toString(), position)
+            .putLong("at:$video", System.currentTimeMillis()).apply()
         player.pause()
     }
 
