@@ -25,7 +25,7 @@ class MainActivity : Activity() {
     private class Video(val id: Long, val uri: Uri, val name: String, val millis: Long,
                         val bytes: Long, val folderId: String, val folder: String)
 
-    private val accent = Color.parseColor("#FF8A3D")
+    private val accent = Color.parseColor("#7C4DFF")
     private val background = Color.parseColor("#121316")
     private lateinit var header: TextView
     private lateinit var list: ListView
@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         setTheme(android.R.style.Theme_Material_NoActionBar)
         super.onCreate(state)
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         window.statusBarColor = background
         header = text("", 22f, Color.WHITE)
         header.setPadding(dp(20), dp(16), dp(20), dp(12))
@@ -119,7 +120,8 @@ class MainActivity : Activity() {
                 row(thumbnail(v), 120, v.name, "$time  •  ${v.bytes / 1_048_576} MB")
             }
             list.setOnItemClickListener { _, _, i, _ ->
-                startActivity(Intent(this, PlayerActivity::class.java).setData(inside[i].uri))
+                startActivity(Intent(this, PlayerActivity::class.java).setData(inside[i].uri)
+                    .putExtra("list", inside.map { it.uri.toString() }.toTypedArray()))
             }
         }
     }
