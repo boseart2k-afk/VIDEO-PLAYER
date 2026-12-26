@@ -17,6 +17,7 @@ import android.provider.OpenableColumns
 import android.view.*
 import android.widget.*
 import androidx.media3.common.*
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -67,7 +68,11 @@ class PlayerActivity : Activity() {
         super.onCreate(state)
         video = intent.data ?: return finish()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        player = ExoPlayer.Builder(this).build()
+        // Phone decoders first, FFmpeg for audio they cannot play (EAC3, DTS...)
+        val renderers = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            .setEnableDecoderFallback(true)
+        player = ExoPlayer.Builder(this, renderers).build()
         view = PlayerView(this)
         view.player = player
         view.useController = false
