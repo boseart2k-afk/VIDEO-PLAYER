@@ -1,6 +1,9 @@
 package com.example.myplayer
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.content.Intent
 import android.media.AudioManager
 import android.net.Uri
@@ -28,25 +31,69 @@ class PlayerActivity : Activity() {
         player = ExoPlayer.Builder(this).build()
         view = PlayerView(this)
         view.player = player
-        view.setShowSubtitleButton(true)
+
+        var title = video.lastPathSegment ?: ""
+        try {
+            contentResolver.query(video, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) title = it.getString(0) }
+        } catch (e: Exception) { }
 
         val bar = LinearLayout(this)
-        bar.addView(button("Load subtitle") {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
+        bar.orientation = LinearLayout.VERTICAL
+        bar.setPadding(24, 16, 24, 16)
+        bar.setBackgroundColor(0x99000000.toInt())
+        val name = TextView(this)
+        name.text = title
+        name.maxLines = 1
+        name.setTextColor(-1)
+        name.textSize = 16f
+        bar.addView(name)
+        val chips = LinearLayout(this)
+        val unlock = button("🔒 Unlock") { }
+        unlock.visibility = View.GONE
+        chips.addView(button("← Back") { finish() })
+        chips.addView(button("♫ Audio") { chooseTrack(C.TRACK_TYPE_AUDIO) })
+        chips.addView(button("CC Subtitle") { chooseTrack(C.TRACK_TYPE_TEXT) })
+        chips.addView(button("Speed") {
+            val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+            AlertDialog.Builder(this)
+                .setItems(speeds.map { "${it}x" }.toTypedArray()) { _, i ->
+                    player.setPlaybackSpeed(speeds[i])
+                }.show()
         })
-        bar.addView(button("Fit / Zoom") {
+        chips.addView(button("Fit / Zoom") {
             view.resizeMode =
                 if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT)
                     AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 else AspectRatioFrameLayout.RESIZE_MODE_FIT
         })
+        chips.addView(button("⟳ Rotate") {
+            requestedOrientation =
+                if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        })
+        chips.addView(button("🔒 Lock") {
+            view.hideController()
+            view.useController = false
+            bar.visibility = View.GONE
+            unlock.visibility = View.VISIBLE
+        })
+        val scroll = HorizontalScrollView(this)
+        scroll.addView(chips)
+        bar.addView(scroll)
+        unlock.setOnClickListener {
+            view.useController = true
+            unlock.visibility = View.GONE
+            view.showController()
+        }
         view.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { bar.visibility = it })
 
         val root = FrameLayout(this)
         root.addView(view)
-        root.addView(bar, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
+        root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        root.addView(unlock, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL))
         setContentView(root)
         setupGestures()
 
@@ -58,6 +105,34 @@ class PlayerActivity : Activity() {
     private fun button(label: String, action: () -> Unit) = Button(this).apply {
         text = label
         setOnClickListener { action() }
+    }
+
+    private fun chooseTrack(type: Int) {
+        val labels = mutableListOf("Off")
+        val choices = mutableListOf<Pair<TrackGroup, Int>>()
+        for (group in player.currentTracks.groups.filter { it.type == type }) {
+            for (i in 0 until group.length) {
+                if (!group.isTrackSupported(i)) continue
+                val f = group.getTrackFormat(i)
+                labels += f.label ?: f.language ?: "Track ${choices.size + 1}"
+                choices += group.mediaTrackGroup to i
+            }
+        }
+        val isText = type == C.TRACK_TYPE_TEXT
+        if (isText) labels += "Open subtitle file…"
+        AlertDialog.Builder(this).setTitle(if (isText) "Subtitle" else "Audio track")
+            .setItems(labels.toTypedArray()) { _, i ->
+                if (isText && i == labels.lastIndex) {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
+                } else {
+                    val p = player.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(type).setTrackTypeDisabled(type, i == 0)
+                    if (i > 0) p.addOverride(
+                        TrackSelectionOverride(choices[i - 1].first, choices[i - 1].second))
+                    player.trackSelectionParameters = p.build()
+                }
+            }.show()
     }
 
     // Left swipe up/down: brightness. Right: volume. Sideways: seek.
@@ -116,7 +191,7 @@ class PlayerActivity : Activity() {
                 return true
             }
         })
-        view.setOnTouchListener { _, e -> detector.onTouchEvent(e); true }
+        view.setOnTouchListener { _, e -> if (view.useController) detector.onTouchEvent(e); true }
     }
 
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
