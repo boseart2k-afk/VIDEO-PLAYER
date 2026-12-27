@@ -188,19 +188,45 @@ class MainActivity : Activity() {
 
     private fun showNav() {
         nav.removeAllViews()
-        listOf("▶\nVideo", "Folders", "↺\nRecent").forEachIndexed { i, name ->
+        nav.isBaselineAligned = false
+        listOf("Video", "Folders", "Recent").forEachIndexed { i, name ->
             val item = text(name, 12f, if (i == tab) Color.WHITE else Color.parseColor("#A9A5B8"))
             item.gravity = Gravity.CENTER
-            if (i == 1) {
-                val icon = folderIcon()
-                icon.setBounds(0, 0, dp(18), dp(15))
-                item.setCompoundDrawables(null, icon, null, null)
-            }
+            val icon = if (i == 1) folderIcon() else navIcon(i, item.currentTextColor)
+            icon.setBounds(0, 0, dp(20), dp(18))
+            item.setCompoundDrawables(null, icon, null, null)
             item.setPadding(0, dp(6), 0, dp(6))
             if (i == tab) item.background = shape(accent, 26)
             item.setOnClickListener { tab = i; openFolder = null; show() }
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
+    }
+
+    private fun navIcon(tabNumber: Int, color: Int): Drawable = object : Drawable() {
+        override fun draw(c: Canvas) {
+            val w = bounds.width().toFloat()
+            val h = bounds.height().toFloat()
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            p.color = color
+            if (tabNumber == 0) {
+                val path = Path()
+                path.moveTo(w * 0.25f, h * 0.1f)
+                path.lineTo(w * 0.85f, h * 0.5f)
+                path.lineTo(w * 0.25f, h * 0.9f)
+                path.close()
+                c.drawPath(path, p)
+            } else {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = h / 10
+                c.drawCircle(w / 2, h / 2, h * 0.42f, p)
+                c.drawLine(w / 2, h / 2, w / 2, h * 0.27f, p)
+                c.drawLine(w / 2, h / 2, w * 0.68f, h / 2, p)
+            }
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(filter: ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
     private fun setRows(count: Int, make: (Int) -> View) {

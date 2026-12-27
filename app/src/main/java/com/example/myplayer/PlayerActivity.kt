@@ -37,6 +37,7 @@ class PlayerActivity : Activity() {
     private lateinit var now: TextView
     private lateinit var total: TextView
     private var locked = false
+    private var follow = false
     private val sized = mutableListOf<View>()
     private val edges = mutableListOf<View>()
     private lateinit var hud: TextView
@@ -92,6 +93,7 @@ class PlayerActivity : Activity() {
             layoutInDisplayCutoutMode =
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         build()
         resize()
         showInfo()
@@ -150,6 +152,20 @@ class PlayerActivity : Activity() {
                 c.drawPath(path, p)
             }
             when (name) {
+                "hold" -> {
+                    c.drawRoundRect(4f, 2f, 15f, 20f, 2f, 2f, p)
+                    p.style = Paint.Style.FILL
+                    c.drawRoundRect(12f, 15f, 22f, 22f, 1.5f, 1.5f, p)
+                    p.style = Paint.Style.STROKE
+                    c.drawArc(14f, 10f, 20f, 18f, 180f, 180f, false, p)
+                }
+                "auto" -> {
+                    c.save(); c.rotate(-45f, 12f, 12f)
+                    c.drawRoundRect(8f, 5f, 16f, 19f, 2f, 2f, p)
+                    c.restore()
+                    c.drawArc(2f, 2f, 22f, 22f, -70f, 50f, false, p)
+                    c.drawArc(2f, 2f, 22f, 22f, 110f, 50f, false, p)
+                }
                 "next" -> { triangle(5f, 11f); line(18f, 5f, 18f, 19f) }
                 "prev" -> { c.scale(-1f, 1f, 12f, 12f); triangle(5f, 11f); line(18f, 5f, 18f, 19f) }
                 "more" -> { p.style = Paint.Style.FILL; for (x in listOf(5f, 12f, 19f)) c.drawCircle(x, 12f, 2f, p) }
@@ -224,12 +240,13 @@ class PlayerActivity : Activity() {
         top.setPadding(dp(8), dp(12), dp(8), dp(24))
         val bar = capsule()
         bar.background = null
-        bar.addView(button("back", 40) { finish() })
+        bar.addView(button("back", 52) { finish() })
         val words = LinearLayout(this)
         words.orientation = LinearLayout.VERTICAL
         heading = label("")
+        heading.textSize = 18f
         details = label("")
-        details.textSize = 11f
+        details.textSize = 13f
         details.setTextColor(Color.LTGRAY)
         for (t in listOf(heading, details)) {
             t.maxLines = 1
@@ -238,15 +255,9 @@ class PlayerActivity : Activity() {
             words.addView(t)
         }
         bar.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
-        bar.addView(button("audio", 40) { chooseTrack(C.TRACK_TYPE_AUDIO) })
-        bar.addView(button("subtitle", 40) { chooseTrack(C.TRACK_TYPE_TEXT) })
-        bar.addView(button("rotate", 40) {
-            requestedOrientation =
-                if (resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-        })
-        bar.addView(button("more", 40) {
+        bar.addView(button("audio", 52) { chooseTrack(C.TRACK_TYPE_AUDIO) })
+        bar.addView(button("subtitle", 52) { chooseTrack(C.TRACK_TYPE_TEXT) })
+        bar.addView(button("more", 52) {
             panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         })
         top.addView(bar)
@@ -341,6 +352,43 @@ class PlayerActivity : Activity() {
         bottom.addView(row, LinearLayout.LayoutParams(-1, -2))
         edges += listOf(top, bottom)
         controls.addView(bottom, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+
+        val side = LinearLayout(this)
+        side.orientation = LinearLayout.VERTICAL
+        fun say(text: String) {
+            hud.text = text
+            hud.visibility = View.VISIBLE
+            handler.removeCallbacks(hideHud)
+            handler.postDelayed(hideHud, 1200)
+        }
+        fun upright() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+        val hold = button("hold", 52) { }
+        val turn = button("rotate", 52) {
+            follow = false
+            hold.setImageDrawable(icon("hold"))
+            requestedOrientation =
+                if (upright()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+        }
+        hold.setOnClickListener {
+            follow = !follow
+            hold.setImageDrawable(icon(if (follow) "auto" else "hold"))
+            requestedOrientation = when {
+                follow -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                upright() -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+            say(if (follow) "Auto rotate" else "Orientation locked")
+            showControls()
+        }
+        for (b in listOf(turn, hold)) {
+            b.background = shape(0x99000000.toInt())
+            val at = LinearLayout.LayoutParams(dp(52), dp(52))
+            at.topMargin = dp(10)
+            side.addView(b, at)
+        }
+        controls.addView(side, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
+        edges += side
 
         unlock = button("lock", 56) { locked = false }
         unlock.background = shape(accent)
