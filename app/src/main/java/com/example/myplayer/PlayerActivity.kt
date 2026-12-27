@@ -37,6 +37,7 @@ class PlayerActivity : Activity() {
     private lateinit var now: TextView
     private lateinit var total: TextView
     private var locked = false
+    private var normalSpeed = 0f
     private var follow = false
     private val sized = mutableListOf<View>()
     private val edges = mutableListOf<View>()
@@ -266,7 +267,7 @@ class PlayerActivity : Activity() {
         panel = capsule()
         panel.visibility = View.GONE
         fun tile(value: String, action: (TextView) -> Unit) = label(value).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(84), dp(52))
+            layoutParams = LinearLayout.LayoutParams(dp(68), dp(52))
             setOnClickListener { action(this); showControls() }
         }
         panel.addView(tile("Sleep\ntimer") { _ ->
@@ -282,6 +283,15 @@ class PlayerActivity : Activity() {
             else if (b < 0 && player.currentPosition > a) { b = player.currentPosition; t.text = "Clear\nA-B" }
             else { a = -1; b = -1; t.text = "A-B\nRepeat" }
         })
+        panel.addView(tile("Screen\nshot") { _ -> screenshot() })
+        panel.addView(tile("+ Book\nmark") { _ ->
+            val set = marks()
+            set += player.currentPosition.toString()
+            bookmarks.edit().putStringSet(video.toString(), set).apply()
+            Toast.makeText(this, "Bookmark: ${time(player.currentPosition)}",
+                Toast.LENGTH_SHORT).show()
+        })
+        panel.addView(tile("Book\nmarks") { _ -> showMarks() })
         val panelAt = LinearLayout.LayoutParams(-2, -2)
         panelAt.gravity = Gravity.END
         top.addView(panel, panelAt)
@@ -545,6 +555,48 @@ class PlayerActivity : Activity() {
             Color.BLACK, null))
     }
 
+    private val bookmarks by lazy { getSharedPreferences("marks", MODE_PRIVATE) }
+
+    private fun marks() =
+        HashSet(bookmarks.getStringSet(video.toString(), emptySet()) ?: emptySet())
+
+    private fun showMarks() {
+        val times = marks().map { it.toLong() }.sorted()
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(if (times.isEmpty()) "No bookmarks yet" else "Bookmarks")
+            .setItems(times.map { time(it) }.toTypedArray()) { _, i -> player.seekTo(times[i]) }
+        if (times.isNotEmpty()) dialog.setNeutralButton("Delete all") { _, _ ->
+            bookmarks.edit().remove(video.toString()).apply()
+        }
+        sidePanel(dialog.show())
+    }
+
+    // Saves the current video frame to Pictures/MyPlayer
+    private fun screenshot() {
+        fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        val surface = view.videoSurfaceView as? SurfaceView
+        if (android.os.Build.VERSION.SDK_INT < 29 || surface == null || surface.width == 0) {
+            say("Screenshot intha phone-la mudiyaathu")
+            return
+        }
+        val bitmap = Bitmap.createBitmap(surface.width, surface.height, Bitmap.Config.ARGB_8888)
+        PixelCopy.request(surface, bitmap, { result ->
+            var saved = false
+            if (result == PixelCopy.SUCCESS) try {
+                val values = android.content.ContentValues()
+                values.put("_display_name", "MyPlayer_${System.currentTimeMillis()}.png")
+                values.put("mime_type", "image/png")
+                values.put("relative_path", "Pictures/MyPlayer")
+                val uri = contentResolver.insert(
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) contentResolver.openOutputStream(uri)?.use {
+                    saved = bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+                }
+            } catch (e: Exception) { }
+            say(if (saved) "Screenshot saved: Pictures/MyPlayer" else "Screenshot fail")
+        }, handler)
+    }
+
     private fun chooseStyle() {
         val box = LinearLayout(this)
         box.orientation = LinearLayout.VERTICAL
@@ -624,6 +676,14 @@ class PlayerActivity : Activity() {
                 }
                 return true
             }
+            override fun onLongPress(e: MotionEvent) {
+                if (locked || !player.isPlaying) return
+                normalSpeed = player.playbackParameters.speed
+                player.setPlaybackSpeed(2f)
+                handler.removeCallbacks(hideHud)
+                hud.text = "2x  ▶▶"
+                hud.visibility = View.VISIBLE
+            }
             override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                 if (controls.visibility == View.VISIBLE || unlock.visibility == View.VISIBLE) hide.run() else showControls()
                 return true
@@ -634,7 +694,17 @@ class PlayerActivity : Activity() {
                 return true
             }
         })
-        view.setOnTouchListener { _, e -> detector.onTouchEvent(e); true }
+        view.setOnTouchListener { _, e ->
+            detector.onTouchEvent(e)
+            val lifted = e.actionMasked == MotionEvent.ACTION_UP ||
+                e.actionMasked == MotionEvent.ACTION_CANCEL
+            if (lifted && normalSpeed > 0) {
+                player.setPlaybackSpeed(normalSpeed)
+                normalSpeed = 0f
+                hud.visibility = View.GONE
+            }
+            true
+        }
     }
 
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
