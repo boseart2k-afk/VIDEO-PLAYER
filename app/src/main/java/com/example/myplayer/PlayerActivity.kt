@@ -29,7 +29,7 @@ class PlayerActivity : Activity() {
     private lateinit var video: Uri
     private val prefs by lazy { getSharedPreferences("resume", MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
-    private val accent = Color.parseColor("#8F7AD8")
+    private val accent = Color.parseColor("#8C7AE6")
     private lateinit var controls: FrameLayout
     private lateinit var unlock: ImageView
     private lateinit var playButton: ImageView

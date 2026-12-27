@@ -26,17 +26,18 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private class Video(val id: Long, val uri: Uri, val name: String, val millis: Long,
-                        val bytes: Long, val folderId: String, val folder: String, val added: Long)
+                        val bytes: Long, val folderId: String, val folder: String, val added: Long, val height: Int)
 
-    private val accent = Color.parseColor("#8F7AD8")
-    private val dark = Color.parseColor("#17151E")
-    private val card = Color.parseColor("#242130")
+    private val accent = Color.parseColor("#8C7AE6")
+    private val dark = Color.parseColor("#101116")
+    private val card = Color.parseColor("#1A1B23")
     private lateinit var header: TextView
     private lateinit var search: EditText
     private lateinit var list: ListView
     private lateinit var nav: LinearLayout
     private var videos = listOf<Video>()
-    private var tab = 1 // 0 Video, 1 Folders, 2 Recent
+    private var tab = 0 // Home, Folders, Favorites, Recent
+    private val favourites by lazy { getSharedPreferences("favourites", MODE_PRIVATE) }
     private var openFolder: String? = null
     private val cache = LruCache<Long, Bitmap>(80)
     private val worker = Executors.newFixedThreadPool(2)
@@ -55,7 +56,7 @@ class MainActivity : Activity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         window.statusBarColor = dark
         window.navigationBarColor = dark
-        tab = state?.getInt("tab", 1) ?: 1
+        tab = state?.getInt("tab", 0) ?: 0
         openFolder = state?.getString("folder")
 
         header = text("", 22f, Color.WHITE)
@@ -136,13 +137,13 @@ class MainActivity : Activity() {
         val found = mutableListOf<Video>()
         val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val columns = arrayOf("_id", "_display_name", "duration", "_size",
-            "bucket_id", "bucket_display_name", "date_added")
+            "bucket_id", "bucket_display_name", "date_added", "height")
         contentResolver.query(base, columns, null, null, "date_added DESC")?.use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 found += Video(id, ContentUris.withAppendedId(base, id), c.getString(1) ?: "Video",
                     c.getLong(2), c.getLong(3), c.getString(4) ?: "",
-                    c.getString(5) ?: "Storage", c.getLong(6))
+                    c.getString(5) ?: "Storage", c.getLong(6), c.getInt(7))
             }
         }
         videos = found
@@ -153,32 +154,59 @@ class MainActivity : Activity() {
         val words = search.text.toString().trim()
         val folders = tab == 1 && openFolder == null && words.isEmpty()
         if (folders) {
-            header.text = "▶  My Player"
+            header.text = android.text.SpannableString("VIBE PLAY").apply {
+                setSpan(android.text.style.ForegroundColorSpan(accent), 5, 9, 0)
+            }
             val groups = videos.groupBy { it.folderId }.values.sortedBy { it[0].folder.lowercase() }
             setRows(groups.size) { i ->
                 val g = groups[i]
                 val icon = View(this)
                 icon.background = folderIcon()
-                row(icon, 64, 52, g[0].folder, if (g.size == 1) "1 video" else "${g.size} videos")
+                val arrow = text("›", 24f, Color.parseColor("#A9A5B8"))
+                val item = row(icon, 48, 40, g[0].folder,
+                    if (g.size == 1) "1 video" else "${g.size} videos", arrow)
+                item.background = android.graphics.drawable.InsetDrawable(
+                    shape(card, 14), dp(12), dp(4), dp(12), dp(4))
+                item.setPadding(dp(28), dp(14), dp(28), dp(14))
+                item
             }
             list.setOnItemClickListener { _, _, i, _ -> openFolder = groups[i][0].folderId; show() }
             return
         }
         var shown = when {
-            tab == 2 -> videos.filter { prefs.contains("at:${it.uri}") }
+            tab == 2 -> videos.filter { favourites.contains(it.uri.toString()) }
+            tab == 3 -> videos.filter { prefs.contains("at:${it.uri}") }
                 .sortedByDescending { prefs.getLong("at:${it.uri}", 0) }
             tab == 1 && openFolder != null -> videos.filter { it.folderId == openFolder }
             else -> videos
         }
         if (words.isNotEmpty()) shown = shown.filter { it.name.contains(words, true) }
         header.text = when {
-            tab == 2 -> "Recent"
+            tab == 2 -> "Favorites"
+            tab == 3 -> "Recent"
             tab == 1 && openFolder != null -> "←  ${shown.firstOrNull()?.folder ?: "Folder"}"
-            else -> "All videos"
+            else -> "Videos"
         }
         setRows(shown.size) { i ->
             val v = shown[i]
-            row(picture(v), 128, 76, v.name, "${v.bytes / 1_048_576} MB")
+            val key = v.uri.toString()
+            val liked = favourites.contains(key)
+            val heart = text(if (liked) "♥" else "♡", 22f,
+                if (liked) accent else Color.parseColor("#A9A5B8"))
+            heart.setPadding(dp(10), dp(10), 0, dp(10))
+            heart.isFocusable = false
+            heart.setOnClickListener {
+                if (liked) favourites.edit().remove(key).apply()
+                else favourites.edit().putBoolean(key, true).apply()
+                val at = list.onSaveInstanceState()
+                show()
+                list.onRestoreInstanceState(at)
+            }
+            val s = v.millis / 1000
+            val length = if (s >= 3600) "${s / 3600}h ${s / 60 % 60}m"
+                else if (s >= 60) "${s / 60} min" else "$s sec"
+            val quality = if (v.height > 0) "  •  ${v.height}p" else ""
+            row(picture(v), 112, 64, v.name, length + quality, heart)
         }
         list.setOnItemClickListener { _, _, i, _ ->
             startActivity(Intent(this, PlayerActivity::class.java).setData(shown[i].uri)
@@ -189,14 +217,13 @@ class MainActivity : Activity() {
     private fun showNav() {
         nav.removeAllViews()
         nav.isBaselineAligned = false
-        listOf("Video", "Folders", "Recent").forEachIndexed { i, name ->
-            val item = text(name, 12f, if (i == tab) Color.WHITE else Color.parseColor("#A9A5B8"))
+        listOf("Home", "Folders", "Favorites", "Recent").forEachIndexed { i, name ->
+            val item = text(name, 12f, if (i == tab) accent else Color.parseColor("#A9A5B8"))
             item.gravity = Gravity.CENTER
-            val icon = if (i == 1) folderIcon() else navIcon(i, item.currentTextColor)
+            val icon = navIcon(i, item.currentTextColor)
             icon.setBounds(0, 0, dp(20), dp(18))
             item.setCompoundDrawables(null, icon, null, null)
             item.setPadding(0, dp(6), 0, dp(6))
-            if (i == tab) item.background = shape(accent, 26)
             item.setOnClickListener { tab = i; openFolder = null; show() }
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
@@ -208,13 +235,21 @@ class MainActivity : Activity() {
             val h = bounds.height().toFloat()
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
             p.color = color
+            p.textAlign = Paint.Align.CENTER
+            p.textSize = h * 1.15f
             if (tabNumber == 0) {
                 val path = Path()
-                path.moveTo(w * 0.25f, h * 0.1f)
-                path.lineTo(w * 0.85f, h * 0.5f)
-                path.lineTo(w * 0.25f, h * 0.9f)
+                path.moveTo(w * 0.05f, h * 0.5f)
+                path.lineTo(w * 0.5f, h * 0.05f)
+                path.lineTo(w * 0.95f, h * 0.5f)
                 path.close()
                 c.drawPath(path, p)
+                c.drawRect(w * 0.2f, h * 0.45f, w * 0.8f, h * 0.95f, p)
+            } else if (tabNumber == 1) {
+                c.drawRoundRect(0f, h * 0.1f, w * 0.5f, h * 0.5f, 3f, 3f, p)
+                c.drawRoundRect(0f, h * 0.25f, w, h * 0.9f, 5f, 5f, p)
+            } else if (tabNumber == 2) {
+                c.drawText("♥", w / 2, h * 0.92f, p)
             } else {
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = h / 10
@@ -254,10 +289,10 @@ class MainActivity : Activity() {
             val w = bounds.width().toFloat()
             val h = bounds.height().toFloat()
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.color = Color.parseColor("#7E6BBE")
+            p.color = Color.parseColor("#6A5BB8")
             c.drawRoundRect(0f, 0f, w * 0.5f, h * 0.5f, w / 10, w / 10, p)
-            p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#B7A8E8"),
-                Color.parseColor("#8F7AD8"), Shader.TileMode.CLAMP)
+            p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#A294EC"),
+                Color.parseColor("#8C7AE6"), Shader.TileMode.CLAMP)
             c.drawRoundRect(0f, h * 0.16f, w, h, w / 8, w / 8, p)
         }
         override fun setAlpha(alpha: Int) {}
@@ -266,7 +301,8 @@ class MainActivity : Activity() {
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
-    private fun row(picture: View, width: Int, height: Int, title: String, info: String): View {
+    private fun row(picture: View, width: Int, height: Int, title: String, info: String,
+                    end: View? = null): View {
         val name = text(title, 15f, Color.WHITE)
         name.maxLines = 2
         name.ellipsize = TextUtils.TruncateAt.END
@@ -280,6 +316,7 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(8), dp(16), dp(8))
             addView(picture, LinearLayout.LayoutParams(dp(width), dp(height)))
             addView(words, LinearLayout.LayoutParams(0, -2, 1f))
+            if (end != null) addView(end)
         }
     }
 
@@ -310,7 +347,7 @@ class MainActivity : Activity() {
         if (watched > 0 && v.millis > 0) {
             val line = View(this)
             line.setBackgroundColor(accent)
-            val width = (dp(128) * watched / v.millis).toInt()
+            val width = (dp(112) * watched / v.millis).toInt()
             box.addView(line, FrameLayout.LayoutParams(width, dp(3), Gravity.BOTTOM))
         }
         return box
