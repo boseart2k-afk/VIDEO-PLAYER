@@ -96,6 +96,7 @@ class PlayerActivity : Activity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         build()
         resize()
+        applyStyle()
         showInfo()
         setupGestures()
         player.setMediaItem(MediaItem.fromUri(video), prefs.getLong(video.toString(), 0))
@@ -515,7 +516,63 @@ class PlayerActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
         }
-        dialog.show()
+        if (isText) dialog.setNegativeButton("Style") { _, _ -> chooseStyle() }
+        sidePanel(dialog.show())
+    }
+
+    // Puts a dialog on the right side, full height
+    private fun sidePanel(dialog: AlertDialog) {
+        val w = dialog.window ?: return
+        w.setGravity(Gravity.END)
+        w.setLayout(minOf(dp(340), resources.displayMetrics.widthPixels),
+            WindowManager.LayoutParams.MATCH_PARENT)
+        w.setBackgroundDrawable(
+            android.graphics.drawable.ColorDrawable(0xF2201D2B.toInt()))
+    }
+
+    private val style by lazy { getSharedPreferences("subs", MODE_PRIVATE) }
+
+    private fun applyStyle() {
+        val subtitles = view.subtitleView ?: return
+        subtitles.setApplyEmbeddedStyles(false)
+        subtitles.setApplyEmbeddedFontSizes(false)
+        subtitles.setFractionalTextSize(0.0533f * style.getInt("size", 100) / 100f)
+        subtitles.setStyle(androidx.media3.ui.CaptionStyleCompat(
+            style.getInt("colour", Color.WHITE),
+            if (style.getBoolean("box", false)) 0xB0000000.toInt() else Color.TRANSPARENT,
+            Color.TRANSPARENT,
+            androidx.media3.ui.CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+            Color.BLACK, null))
+    }
+
+    private fun chooseStyle() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(16), dp(8), dp(16), dp(8))
+        fun row(title: String, vararg choices: Pair<String, () -> Unit>) {
+            box.addView(label(title))
+            val line = LinearLayout(this)
+            for ((name, action) in choices) {
+                val pill = label(name)
+                pill.background = shape(0xFF3A3550.toInt())
+                pill.setOnClickListener { action(); applyStyle() }
+                val at = LinearLayout.LayoutParams(0, dp(44), 1f)
+                at.setMargins(dp(4), dp(6), dp(4), dp(14))
+                line.addView(pill, at)
+            }
+            box.addView(line)
+        }
+        fun size(by: Int) = style.edit()
+            .putInt("size", (style.getInt("size", 100) + by).coerceIn(50, 200)).apply()
+        fun colour(value: Int) = style.edit().putInt("colour", value).apply()
+        row("Text size", "A −" to { size(-10) }, "A +" to { size(10) })
+        row("Text colour", "White" to { colour(Color.WHITE) },
+            "Yellow" to { colour(Color.YELLOW) }, "Cyan" to { colour(Color.CYAN) })
+        row("Background", "None" to { style.edit().putBoolean("box", false).apply() },
+            "Black box" to { style.edit().putBoolean("box", true).apply() })
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Subtitle style").setView(box).setPositiveButton("Done", null)
+        sidePanel(dialog.show())
     }
 
     // Left swipe up/down: brightness. Right: volume. Sideways: seek.
