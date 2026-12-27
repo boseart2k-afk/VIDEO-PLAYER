@@ -42,7 +42,13 @@ class PlayerActivity : Activity() {
     private val sized = mutableListOf<View>()
     private val edges = mutableListOf<View>()
     private lateinit var hud: TextView
-    private val hideHud = Runnable { hud.visibility = View.GONE }
+    private lateinit var leftBar: LinearLayout
+    private lateinit var rightBar: LinearLayout
+    private val hideHud = Runnable {
+        hud.visibility = View.GONE
+        leftBar.visibility = View.GONE
+        rightBar.visibility = View.GONE
+    }
     private var dragging = false
     private var a = -1L
     private var b = -1L
@@ -55,6 +61,7 @@ class PlayerActivity : Activity() {
     private val hide = Runnable {
         controls.visibility = View.GONE
         unlock.visibility = View.GONE
+        panel.visibility = View.GONE
         liftSubtitles(false)
     }
     private val tick = object : Runnable {
@@ -259,6 +266,17 @@ class PlayerActivity : Activity() {
         bar.addView(words, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(button("audio", 52) { chooseTrack(C.TRACK_TYPE_AUDIO) })
         bar.addView(button("subtitle", 52) { chooseTrack(C.TRACK_TYPE_TEXT) })
+        val speed = label("1x")
+        speed.textSize = 17f
+        speed.setOnClickListener {
+            val names = arrayOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x")
+            AlertDialog.Builder(this).setTitle("Speed").setItems(names) { _, i ->
+                player.setPlaybackSpeed(names[i].dropLast(1).toFloat())
+                speed.text = names[i]
+            }.show()
+            showControls()
+        }
+        bar.addView(speed, LinearLayout.LayoutParams(dp(48), dp(48)))
         bar.addView(button("more", 52) {
             panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         })
@@ -268,7 +286,11 @@ class PlayerActivity : Activity() {
         panel.visibility = View.GONE
         fun tile(value: String, action: (TextView) -> Unit) = label(value).apply {
             layoutParams = LinearLayout.LayoutParams(dp(68), dp(52))
-            setOnClickListener { action(this); showControls() }
+            setOnClickListener {
+                action(this)
+                if (value != "A-B\nRepeat") panel.visibility = View.GONE
+                showControls()
+            }
         }
         panel.addView(tile("Sleep\ntimer") { _ ->
             val minutes = intArrayOf(0, 15, 30, 60)
@@ -284,14 +306,7 @@ class PlayerActivity : Activity() {
             else { a = -1; b = -1; t.text = "A-B\nRepeat" }
         })
         panel.addView(tile("Screen\nshot") { _ -> screenshot() })
-        panel.addView(tile("+ Book\nmark") { _ ->
-            val set = marks()
-            set += player.currentPosition.toString()
-            bookmarks.edit().putStringSet(video.toString(), set).apply()
-            Toast.makeText(this, "Bookmark: ${time(player.currentPosition)}",
-                Toast.LENGTH_SHORT).show()
-        })
-        panel.addView(tile("Book\nmarks") { _ -> showMarks() })
+        panel.addView(tile("Book\nmark") { _ -> showMarks() })
         val panelAt = LinearLayout.LayoutParams(-2, -2)
         panelAt.gravity = Gravity.END
         top.addView(panel, panelAt)
@@ -343,17 +358,6 @@ class PlayerActivity : Activity() {
         add(playButton, 56, 1.4f)
         add(button("next", 40) { step(1) })
         add(button("forward", 40) { player.seekTo(player.currentPosition + 10_000) })
-        val speed = label("1x")
-        speed.setPadding(0, 0, 0, 0)
-        speed.setOnClickListener {
-            val names = arrayOf("0.5x", "0.75x", "1x", "1.25x", "1.5x", "2x")
-            AlertDialog.Builder(this).setTitle("Speed").setItems(names) { _, i ->
-                player.setPlaybackSpeed(names[i].dropLast(1).toFloat())
-                speed.text = names[i]
-            }.show()
-            showControls()
-        }
-        add(speed)
         add(button("fit", 40) {
             view.resizeMode =
                 if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT)
@@ -373,17 +377,14 @@ class PlayerActivity : Activity() {
             handler.postDelayed(hideHud, 1200)
         }
         fun upright() = resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
-        val hold = button("hold", 52) { }
         val turn = button("rotate", 52) {
             follow = false
-            hold.setImageDrawable(icon("hold"))
             requestedOrientation =
                 if (upright()) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 else ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
         }
-        hold.setOnClickListener {
+        turn.setOnLongClickListener {
             follow = !follow
-            hold.setImageDrawable(icon(if (follow) "auto" else "hold"))
             requestedOrientation = when {
                 follow -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 upright() -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -391,13 +392,10 @@ class PlayerActivity : Activity() {
             }
             say(if (follow) "Auto rotate" else "Orientation locked")
             showControls()
+            true
         }
-        for (b in listOf(turn, hold)) {
-            b.background = shape(0x99000000.toInt())
-            val at = LinearLayout.LayoutParams(dp(52), dp(52))
-            at.topMargin = dp(10)
-            side.addView(b, at)
-        }
+        turn.background = shape(0x99000000.toInt())
+        side.addView(turn, LinearLayout.LayoutParams(dp(52), dp(52)))
         controls.addView(side, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.CENTER_VERTICAL))
         edges += side
 
@@ -405,13 +403,23 @@ class PlayerActivity : Activity() {
         unlock.background = shape(accent)
         unlock.visibility = View.GONE
         hud = label("")
-        hud.background = shape(0xD9140F1F.toInt())
-        hud.setPadding(dp(18), dp(8), dp(18), dp(8))
+        hud.textSize = 26f
+        hud.typeface = Typeface.DEFAULT_BOLD
+        hud.setShadowLayer(8f, 0f, 2f, Color.BLACK)
         hud.visibility = View.GONE
         val root = FrameLayout(this)
         root.addView(view)
         root.addView(controls)
-        root.addView(hud, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        val hudAt = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+        hudAt.topMargin = dp(72)
+        root.addView(hud, hudAt)
+        leftBar = levelBar()
+        rightBar = levelBar()
+        for ((bar, edge) in listOf(leftBar to Gravity.START, rightBar to Gravity.END)) {
+            val at = FrameLayout.LayoutParams(dp(56), -2, edge or Gravity.CENTER_VERTICAL)
+            at.setMargins(dp(40), 0, dp(40), 0)
+            root.addView(bar, at)
+        }
         root.addView(unlock, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER))
         setContentView(root)
     }
@@ -432,6 +440,35 @@ class PlayerActivity : Activity() {
     override fun onConfigurationChanged(config: Configuration) {
         super.onConfigurationChanged(config)
         if (::controls.isInitialized) resize()
+    }
+
+    private fun levelBar() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        visibility = View.GONE
+        val number = label("")
+        number.textSize = 16f
+        number.setPadding(0, 0, 0, dp(8))
+        number.setShadowLayer(8f, 0f, 2f, Color.BLACK)
+        addView(number)
+        val track = FrameLayout(context)
+        track.background = shape(0x66FFFFFF)
+        track.clipToOutline = true
+        val fill = View(context)
+        fill.setBackgroundColor(Color.WHITE)
+        track.addView(fill, FrameLayout.LayoutParams(-1, 0, Gravity.BOTTOM))
+        addView(track, LinearLayout.LayoutParams(dp(6), dp(150)))
+    }
+
+    private fun level(bar: LinearLayout, fraction: Float, text: String) {
+        (bar.getChildAt(0) as TextView).text = text
+        val fill = (bar.getChildAt(1) as FrameLayout).getChildAt(0)
+        fill.layoutParams =
+            FrameLayout.LayoutParams(-1, (dp(150) * fraction).toInt(), Gravity.BOTTOM)
+        hud.visibility = View.GONE
+        bar.visibility = View.VISIBLE
+        handler.removeCallbacks(hideHud)
+        handler.postDelayed(hideHud, 800)
     }
 
     private fun showInfo() {
@@ -565,6 +602,11 @@ class PlayerActivity : Activity() {
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(if (times.isEmpty()) "No bookmarks yet" else "Bookmarks")
             .setItems(times.map { time(it) }.toTypedArray()) { _, i -> player.seekTo(times[i]) }
+        dialog.setPositiveButton("+ Add here") { _, _ ->
+            val set = marks()
+            set += player.currentPosition.toString()
+            bookmarks.edit().putStringSet(video.toString(), set).apply()
+        }
         if (times.isNotEmpty()) dialog.setNeutralButton("Delete all") { _, _ ->
             bookmarks.edit().remove(video.toString()).apply()
         }
@@ -652,6 +694,8 @@ class PlayerActivity : Activity() {
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
                 if (locked) return true
                 val first = e1 ?: return false
+                if (first.y < dp(48) || first.y > view.height - dp(72) ||
+                    first.x < dp(32) || first.x > view.width - dp(32)) return true
                 val x = e2.x - first.x
                 val y = first.y - e2.y
                 if (mode == 0) mode = if (abs(x) > abs(y)) 1 else if (first.x < view.width / 2) 2 else 3
@@ -666,12 +710,12 @@ class PlayerActivity : Activity() {
                     2 -> {
                         val b = (startBright + part).coerceIn(0.01f, 1f)
                         window.attributes = window.attributes.apply { screenBrightness = b }
-                        show("Brightness ${(b * 100).toInt()}%")
+                        level(leftBar, b, "☀ ${(b * 100).toInt()}")
                     }
                     3 -> {
                         val v = (startVolume + (part * maxVolume).toInt()).coerceIn(0, maxVolume)
                         audio.setStreamVolume(AudioManager.STREAM_MUSIC, v, 0)
-                        show("Volume $v/$maxVolume")
+                        level(rightBar, v.toFloat() / maxVolume, "♪ $v")
                     }
                 }
                 return true

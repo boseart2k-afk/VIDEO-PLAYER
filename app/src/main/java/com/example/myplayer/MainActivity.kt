@@ -36,7 +36,7 @@ class MainActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var nav: LinearLayout
     private var videos = listOf<Video>()
-    private var tab = 0 // Home, Folders, Favorites, Recent
+    private var tab = 1 // Home, Folders, Favorites, Recent
     private val favourites by lazy { getSharedPreferences("favourites", MODE_PRIVATE) }
     private var openFolder: String? = null
     private val cache = LruCache<Long, Bitmap>(80)
@@ -56,7 +56,7 @@ class MainActivity : Activity() {
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         window.statusBarColor = dark
         window.navigationBarColor = dark
-        tab = state?.getInt("tab", 0) ?: 0
+        tab = state?.getInt("tab", 1) ?: 1
         openFolder = state?.getString("folder")
 
         header = text("", 22f, Color.WHITE)
@@ -191,7 +191,7 @@ class MainActivity : Activity() {
             val v = shown[i]
             val key = v.uri.toString()
             val liked = favourites.contains(key)
-            val heart = text(if (liked) "♥" else "♡", 22f,
+            val heart = text(if (liked) "♥" else "♡", 16f,
                 if (liked) accent else Color.parseColor("#A9A5B8"))
             heart.setPadding(dp(10), dp(10), 0, dp(10))
             heart.isFocusable = false
@@ -225,7 +225,7 @@ class MainActivity : Activity() {
             item.setCompoundDrawables(null, icon, null, null)
             item.setPadding(0, dp(6), 0, dp(6))
             item.setOnClickListener { tab = i; openFolder = null; show() }
-            nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+            if (i > 0) nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
     }
 
