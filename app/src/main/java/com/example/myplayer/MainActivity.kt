@@ -28,9 +28,9 @@ class MainActivity : Activity() {
     private class Video(val id: Long, val uri: Uri, val name: String, val millis: Long,
                         val bytes: Long, val folderId: String, val folder: String, val added: Long)
 
-    private val accent = Color.parseColor("#7C4DFF")
-    private val dark = Color.parseColor("#0B0712")
-    private val card = Color.parseColor("#1B1230")
+    private val accent = Color.parseColor("#8F7AD8")
+    private val dark = Color.parseColor("#17151E")
+    private val card = Color.parseColor("#242130")
     private lateinit var header: TextView
     private lateinit var search: EditText
     private lateinit var list: ListView
@@ -67,7 +67,7 @@ class MainActivity : Activity() {
         search.hint = "Search videos"
         search.setSingleLine()
         search.setTextColor(Color.WHITE)
-        search.setHintTextColor(Color.GRAY)
+        search.setHintTextColor(Color.parseColor("#A9A5B8"))
         search.visibility = View.GONE
         search.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
@@ -159,7 +159,7 @@ class MainActivity : Activity() {
                 val g = groups[i]
                 val icon = View(this)
                 icon.background = folderIcon()
-                row(icon, 64, 52, g[0].folder, "${g.size} videos")
+                row(icon, 64, 52, g[0].folder, if (g.size == 1) "1 video" else "${g.size} videos")
             }
             list.setOnItemClickListener { _, _, i, _ -> openFolder = groups[i][0].folderId; show() }
             return
@@ -188,9 +188,14 @@ class MainActivity : Activity() {
 
     private fun showNav() {
         nav.removeAllViews()
-        listOf("▶\nVideo", "▰\nFolders", "◷\nRecent").forEachIndexed { i, name ->
-            val item = text(name, 12f, if (i == tab) Color.WHITE else Color.GRAY)
+        listOf("▶\nVideo", "Folders", "↺\nRecent").forEachIndexed { i, name ->
+            val item = text(name, 12f, if (i == tab) Color.WHITE else Color.parseColor("#A9A5B8"))
             item.gravity = Gravity.CENTER
+            if (i == 1) {
+                val icon = folderIcon()
+                icon.setBounds(0, 0, dp(18), dp(15))
+                item.setCompoundDrawables(null, icon, null, null)
+            }
             item.setPadding(0, dp(6), 0, dp(6))
             if (i == tab) item.background = shape(accent, 26)
             item.setOnClickListener { tab = i; openFolder = null; show() }
@@ -223,10 +228,10 @@ class MainActivity : Activity() {
             val w = bounds.width().toFloat()
             val h = bounds.height().toFloat()
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.color = Color.parseColor("#5B2BC9")
+            p.color = Color.parseColor("#7E6BBE")
             c.drawRoundRect(0f, 0f, w * 0.5f, h * 0.5f, w / 10, w / 10, p)
-            p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#9B6BFF"),
-                Color.parseColor("#5B21D9"), Shader.TileMode.CLAMP)
+            p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#B7A8E8"),
+                Color.parseColor("#8F7AD8"), Shader.TileMode.CLAMP)
             c.drawRoundRect(0f, h * 0.16f, w, h, w / 8, w / 8, p)
         }
         override fun setAlpha(alpha: Int) {}
@@ -243,7 +248,7 @@ class MainActivity : Activity() {
         words.orientation = LinearLayout.VERTICAL
         words.setPadding(dp(14), 0, 0, 0)
         words.addView(name)
-        words.addView(text(info, 12f, Color.GRAY))
+        words.addView(text(info, 12f, Color.parseColor("#A9A5B8")))
         return LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(8), dp(16), dp(8))

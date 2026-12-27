@@ -29,7 +29,7 @@ class PlayerActivity : Activity() {
     private lateinit var video: Uri
     private val prefs by lazy { getSharedPreferences("resume", MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
-    private val accent = Color.parseColor("#7C4DFF")
+    private val accent = Color.parseColor("#8F7AD8")
     private lateinit var controls: FrameLayout
     private lateinit var unlock: ImageView
     private lateinit var playButton: ImageView
@@ -113,7 +113,7 @@ class PlayerActivity : Activity() {
     private fun shape(color: Int) = GradientDrawable().apply {
         setColor(color)
         cornerRadius = dp(24).toFloat()
-        setStroke(dp(1), 0x557C4DFF)
+        setStroke(dp(1), 0x558F7AD8)
     }
 
     private fun capsule() = LinearLayout(this).apply {
