@@ -50,8 +50,6 @@ class PlayerActivity : Activity() {
         rightBar.visibility = View.GONE
     }
     private var dragging = false
-    private var a = -1L
-    private var b = -1L
     private var list = arrayOf<String>()
     private lateinit var heading: TextView
     private lateinit var details: TextView
@@ -73,7 +71,6 @@ class PlayerActivity : Activity() {
                 seek.progress = player.currentPosition.toInt()
                 now.text = time(player.currentPosition)
             }
-            if (a >= 0 && b > a && player.currentPosition >= b) player.seekTo(a)
             playButton.setImageDrawable(icon(
                 if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) "pause"
                 else "play"))
@@ -120,7 +117,7 @@ class PlayerActivity : Activity() {
         applyStyle()
         showInfo()
         setupGestures()
-        player.setMediaItem(MediaItem.fromUri(video), prefs.getLong(video.toString(), 0))
+        player.setMediaItem(MediaItem.fromUri(video), startAt())
         player.prepare()
         player.play()
         handler.post(tick)
@@ -134,6 +131,12 @@ class PlayerActivity : Activity() {
             player.play()
         } else if (player.playWhenReady) player.pause() else player.play()
     }
+
+    // Saved position, or the beginning when Resume is off in Settings
+    private fun startAt() =
+        if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("resume", true))
+            prefs.getLong(video.toString(), 0)
+        else 0L
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     private fun time(ms: Long): String {
@@ -309,7 +312,7 @@ class PlayerActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(dp(68), dp(52))
             setOnClickListener {
                 action(this)
-                if (value != "A-B\nRepeat") panel.visibility = View.GONE
+                panel.visibility = View.GONE
                 showControls()
             }
         }
@@ -320,11 +323,6 @@ class PlayerActivity : Activity() {
                     handler.removeCallbacks(sleep)
                     if (i > 0) handler.postDelayed(sleep, minutes[i] * 60_000L)
                 }.show()
-        })
-        panel.addView(tile("A-B\nRepeat") { t ->
-            if (a < 0) { a = player.currentPosition; t.text = "Set B" }
-            else if (b < 0 && player.currentPosition > a) { b = player.currentPosition; t.text = "Clear\nA-B" }
-            else { a = -1; b = -1; t.text = "A-B\nRepeat" }
         })
         panel.addView(tile("Screen\nshot") { _ -> screenshot() })
         panel.addView(tile("Book\nmark") { _ -> showMarks() })
@@ -511,10 +509,9 @@ class PlayerActivity : Activity() {
         prefs.edit().putLong(video.toString(), player.currentPosition)
             .putLong("at:$video", System.currentTimeMillis()).apply()
         video = Uri.parse(list[i + by])
-        a = -1; b = -1
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverrides().build()
-        player.setMediaItem(MediaItem.fromUri(video), prefs.getLong(video.toString(), 0))
+        player.setMediaItem(MediaItem.fromUri(video), startAt())
         player.prepare()
         player.play()
         showInfo()
