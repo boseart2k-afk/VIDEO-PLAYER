@@ -99,6 +99,10 @@ class MainActivity : Activity() {
         link.setPadding(dp(18), dp(8), 0, dp(8))
         link.setOnClickListener { openLink() }
         bar.addView(link)
+        val order = text("⇅", 24f, Color.WHITE)
+        order.setPadding(dp(18), 0, 0, 0)
+        order.setOnClickListener { chooseSort() }
+        bar.addView(order)
         val gear = text("⚙", 24f, Color.WHITE)
         gear.setPadding(dp(18), 0, 0, 0)
         gear.setOnClickListener { showSettings() }
@@ -200,6 +204,14 @@ class MainActivity : Activity() {
             else -> videos
         }
         if (words.isNotEmpty()) shown = shown.filter { it.name.contains(words, true) }
+        // Recent stays in watched order
+        if (tab != 3) shown = when (getSharedPreferences("settings", MODE_PRIVATE).getInt("sort", 0)) {
+            1 -> shown.sortedBy { it.added }
+            2 -> shown.sortedBy { it.name.lowercase() }
+            3 -> shown.sortedByDescending { it.bytes }
+            4 -> shown.sortedByDescending { it.millis }
+            else -> shown
+        }
         header.text = when {
             tab == 2 -> "Favorites"
             tab == 3 -> "Recent"
@@ -231,6 +243,19 @@ class MainActivity : Activity() {
             startActivity(Intent(this, PlayerActivity::class.java).setData(shown[i].uri)
                 .putExtra("list", shown.map { it.uri.toString() }.toTypedArray()))
         }
+    }
+
+    private fun chooseSort() {
+        val settings = getSharedPreferences("settings", MODE_PRIVATE)
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Sort videos")
+            .setSingleChoiceItems(arrayOf("Newest first", "Oldest first", "Name", "Largest size",
+                "Longest"), settings.getInt("sort", 0)) { dialog, i ->
+                settings.edit().putInt("sort", i).apply()
+                dialog.dismiss()
+                show()
+            }
+            .show()
     }
 
     // Play a direct video link without downloading it
@@ -290,6 +315,17 @@ class MainActivity : Activity() {
         root.addView(background, LinearLayout.LayoutParams(-1, dp(48)))
         root.addView(text("Keep playing sound when the screen is off or in another app", 12f,
             Color.parseColor("#A9A5B8")))
+
+        val autoNext = Switch(this)
+        autoNext.text = "Auto next"
+        autoNext.textSize = 16f
+        autoNext.setTextColor(Color.WHITE)
+        autoNext.isChecked = settings.getBoolean("autonext", true)
+        autoNext.setOnCheckedChangeListener { _, on ->
+            settings.edit().putBoolean("autonext", on).apply()
+        }
+        root.addView(autoNext, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(text("Play the next video when one ends", 12f, Color.parseColor("#A9A5B8")))
 
         fun heading(value: String) {
             val t = text(value, 16f, accent)

@@ -124,7 +124,11 @@ class PlayerActivity : Activity() {
         player.setHandleAudioBecomingNoisy(true)
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) stopKeeping()
+                if (state != Player.STATE_ENDED) return
+                val auto = getSharedPreferences("settings", MODE_PRIVATE)
+                    .getBoolean("autonext", true)
+                val i = list.indexOf(video.toString())
+                if (auto && i >= 0 && i + 1 < list.size) step(1) else stopKeeping()
             }
             override fun onPlayerError(error: PlaybackException) {
                 Toast.makeText(this@PlayerActivity,
@@ -546,7 +550,9 @@ class PlayerActivity : Activity() {
     private fun step(by: Int) {
         val i = list.indexOf(video.toString())
         if (i < 0 || i + by !in list.indices) return
-        prefs.edit().putLong(video.toString(), player.currentPosition)
+        // A finished video starts from the beginning next time
+        val watched = if (player.playbackState == Player.STATE_ENDED) 0L else player.currentPosition
+        prefs.edit().putLong(video.toString(), watched)
             .putLong("at:$video", System.currentTimeMillis()).apply()
         video = Uri.parse(list[i + by])
         delayUs = syncPrefs.getInt(video.toString(), 0) * 1000L
@@ -909,7 +915,14 @@ class PlayerActivity : Activity() {
             }
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (locked) return true
-                playPause()
+                // Left side: back 10s. Right side: forward 10s. Middle: play or pause.
+                if (e.x < view.width / 3) {
+                    player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0))
+                    show("-10 sec")
+                } else if (e.x > view.width * 2 / 3) {
+                    player.seekTo(player.currentPosition + 10_000)
+                    show("+10 sec")
+                } else playPause()
                 return true
             }
         })
