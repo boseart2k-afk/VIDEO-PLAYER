@@ -91,6 +91,10 @@ class MainActivity : Activity() {
         bar.setPadding(dp(20), dp(12), dp(20), dp(8))
         bar.addView(header, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(find)
+        val gear = text("⚙", 24f, Color.WHITE)
+        gear.setPadding(dp(18), 0, 0, 0)
+        gear.setOnClickListener { showSettings() }
+        bar.addView(gear)
 
         list = ListView(this)
         list.divider = null
@@ -218,6 +222,39 @@ class MainActivity : Activity() {
             startActivity(Intent(this, PlayerActivity::class.java).setData(shown[i].uri)
                 .putExtra("list", shown.map { it.uri.toString() }.toTypedArray()))
         }
+    }
+
+    private fun showSettings() {
+        val page = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.setBackgroundColor(dark)
+        root.fitsSystemWindows = true
+        root.setPadding(dp(20), dp(12), dp(20), dp(12))
+
+        val title = text("←  Settings", 22f, Color.WHITE)
+        title.typeface = Typeface.DEFAULT_BOLD
+        title.setPadding(0, 0, 0, dp(20))
+        title.setOnClickListener { page.dismiss() }
+        root.addView(title)
+
+        val settings = getSharedPreferences("settings", MODE_PRIVATE)
+        val resume = Switch(this)
+        resume.text = "Resume play"
+        resume.textSize = 16f
+        resume.setTextColor(Color.WHITE)
+        resume.isChecked = settings.getBoolean("resume", true)
+        resume.setOnCheckedChangeListener { _, on ->
+            settings.edit().putBoolean("resume", on).apply()
+        }
+        root.addView(resume, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(text("Video-a vitta edathula irundhu thodarum", 12f,
+            Color.parseColor("#A9A5B8")))
+
+        page.setContentView(root)
+        page.window?.statusBarColor = dark
+        page.window?.navigationBarColor = dark
+        page.show()
     }
 
     private fun showNav() {
