@@ -28,7 +28,10 @@ class MainActivity : Activity() {
     private class Video(val id: Long, val uri: Uri, val name: String, val millis: Long,
                         val bytes: Long, val folderId: String, val folder: String, val added: Long, val height: Int)
 
-    private val accent = Color.parseColor("#8C7AE6")
+    private val accent by lazy {
+        Color.parseColor(getSharedPreferences("settings", MODE_PRIVATE)
+            .getString("accent", "#8C7AE6"))
+    }
     private val dark = Color.parseColor("#101116")
     private val card = Color.parseColor("#1A1B23")
     private lateinit var header: TextView
@@ -113,6 +116,7 @@ class MainActivity : Activity() {
         navAt.setMargins(dp(12), dp(6), dp(12), dp(10))
         root.addView(nav, navAt)
         setContentView(root)
+        if (state == null) showSplash()
         if (!allowed()) requestPermissions(arrayOf(permission), 1)
     }
 
@@ -228,8 +232,6 @@ class MainActivity : Activity() {
         val page = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(dark)
-        root.fitsSystemWindows = true
         root.setPadding(dp(20), dp(12), dp(20), dp(12))
 
         val title = text("←  Settings", 22f, Color.WHITE)
@@ -251,10 +253,95 @@ class MainActivity : Activity() {
         root.addView(text("Video-a vitta edathula irundhu thodarum", 12f,
             Color.parseColor("#A9A5B8")))
 
-        page.setContentView(root)
+        fun heading(value: String) {
+            val t = text(value, 16f, accent)
+            t.setPadding(0, dp(28), 0, dp(10))
+            root.addView(t)
+        }
+        fun pills(vararg choices: Pair<String, () -> Unit>) {
+            val line = LinearLayout(this)
+            for ((name, action) in choices) {
+                val pill = text(name, 13f, Color.WHITE)
+                pill.gravity = Gravity.CENTER
+                pill.background = shape(card, 12)
+                pill.setOnClickListener { action() }
+                val at = LinearLayout.LayoutParams(0, dp(44), 1f)
+                at.setMargins(dp(3), dp(4), dp(3), dp(4))
+                line.addView(pill, at)
+            }
+            root.addView(line)
+        }
+
+        heading("Colour theme")
+        val themes = listOf("Violet" to "#8C7AE6", "Ice" to "#7EC8F2", "Teal" to "#3DBFA8",
+            "Amber" to "#E6A84A", "Rose" to "#E6748F")
+        val colours = LinearLayout(this)
+        for ((name, hex) in themes) {
+            val chosen = Color.parseColor(hex) == accent
+            val item = text(if (chosen) "✓\n$name" else "●\n$name", 13f, Color.parseColor(hex))
+            item.gravity = Gravity.CENTER
+            item.setOnClickListener {
+                settings.edit().putString("accent", hex).apply()
+                page.dismiss()
+                recreate()
+            }
+            colours.addView(item, LinearLayout.LayoutParams(0, dp(56), 1f))
+        }
+        root.addView(colours)
+
+        heading("Subtitle style")
+        val subs = getSharedPreferences("subs", MODE_PRIVATE)
+        val sample = text("Subtitle preview\nஇது ஒரு உதாரணம்", 16f, Color.WHITE)
+        sample.gravity = Gravity.CENTER
+        sample.setShadowLayer(4f, 0f, 0f, Color.BLACK)
+        val screen = FrameLayout(this)
+        screen.background = shape(Color.parseColor("#4A5260"), 14)
+        screen.addView(sample, FrameLayout.LayoutParams(-2, -2,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        screen.setPadding(dp(8), dp(8), dp(8), dp(12))
+        root.addView(screen, LinearLayout.LayoutParams(-1, dp(150)))
+        fun preview() {
+            sample.textSize = 16f * subs.getInt("size", 100) / 100f
+            sample.setTextColor(subs.getInt("colour", Color.WHITE))
+            sample.setBackgroundColor(
+                if (subs.getBoolean("box", false)) 0xB0000000.toInt() else Color.TRANSPARENT)
+        }
+        fun size(by: Int) {
+            subs.edit().putInt("size", (subs.getInt("size", 100) + by).coerceIn(50, 200)).apply()
+            preview()
+        }
+        fun colour(value: Int) { subs.edit().putInt("colour", value).apply(); preview() }
+        fun box(on: Boolean) { subs.edit().putBoolean("box", on).apply(); preview() }
+        pills("A −" to { size(-10) }, "A +" to { size(10) })
+        pills("White" to { colour(Color.WHITE) }, "Yellow" to { colour(Color.YELLOW) },
+            "Cyan" to { colour(Color.CYAN) })
+        pills("No background" to { box(false) }, "Black box" to { box(true) })
+        preview()
+
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(dark)
+        scroll.fitsSystemWindows = true
+        scroll.addView(root)
+        page.setContentView(scroll)
         page.window?.statusBarColor = dark
         page.window?.navigationBarColor = dark
         page.show()
+    }
+
+    private fun showSplash() {
+        val splash = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar)
+        val name = text("", 34f, Color.WHITE)
+        name.text = android.text.SpannableString("VIBE PLAY").apply {
+            setSpan(android.text.style.ForegroundColorSpan(accent), 5, 9, 0)
+        }
+        name.typeface = Typeface.DEFAULT_BOLD
+        name.gravity = Gravity.CENTER
+        name.setBackgroundColor(dark)
+        splash.setContentView(name, ViewGroup.LayoutParams(-1, -1))
+        splash.window?.statusBarColor = dark
+        splash.window?.navigationBarColor = dark
+        splash.show()
+        window.decorView.postDelayed({ if (splash.isShowing) splash.dismiss() }, 900)
     }
 
     private fun showNav() {
@@ -332,10 +419,10 @@ class MainActivity : Activity() {
             val w = bounds.width().toFloat()
             val h = bounds.height().toFloat()
             val p = Paint(Paint.ANTI_ALIAS_FLAG)
-            p.color = Color.parseColor("#6A5BB8")
+            p.color = Color.rgb(Color.red(accent) * 3 / 4, Color.green(accent) * 3 / 4,
+                Color.blue(accent) * 3 / 4)
             c.drawRoundRect(0f, 0f, w * 0.5f, h * 0.5f, w / 10, w / 10, p)
-            p.shader = LinearGradient(0f, 0f, w, h, Color.parseColor("#A294EC"),
-                Color.parseColor("#8C7AE6"), Shader.TileMode.CLAMP)
+            p.color = accent
             c.drawRoundRect(0f, h * 0.16f, w, h, w / 8, w / 8, p)
         }
         override fun setAlpha(alpha: Int) {}
