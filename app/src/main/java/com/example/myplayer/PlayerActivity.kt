@@ -1126,6 +1126,36 @@ class PlayerActivity : Activity() {
             contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
                 .removePrefix("\uFEFF").replace("\r", "").trim().split(Regex("\n\\s*\n"))
         } catch (e: Exception) { say("Cannot read this file"); return }
+        // Join subtitle pieces of one sentence, so the translator sees the whole meaning
+        fun millis(t: String): Long {
+            val n = Regex("\\d+").findAll(t).map { it.value.toLong() }.toList()
+            return if (n.size < 4) 0 else ((n[0] * 60 + n[1]) * 60 + n[2]) * 1000 + n[3]
+        }
+        val parts = mutableListOf<Pair<String, String>>()
+        var joined = 0
+        for (block in blocks) {
+            val lines = block.split("\n")
+            val at = lines.indexOfFirst { it.contains("-->") }
+            if (at < 0) continue
+            val words = lines.drop(at + 1).joinToString(" ")
+                .replace(Regex("<[^>]*>"), "").trim()
+            if (words.isEmpty()) continue
+            val time = lines[at].trim()
+            val last = parts.lastOrNull()
+            val unfinished = last != null && last.second.last() !in ".?!\")]♪" &&
+                words.first() !in "-[(♪" && joined < 2 &&
+                last.second.length + words.length <= 140 &&
+                millis(time.substringBefore("-->")) - millis(last.first.substringAfter("-->")) < 1000
+            if (last != null && unfinished) {
+                parts[parts.lastIndex] = Pair(
+                    last.first.substringBefore("-->") + "-->" + time.substringAfter("-->"),
+                    last.second + " " + words)
+                joined++
+            } else {
+                parts += Pair(time, words)
+                joined = 0
+            }
+        }
         val translator = Translation.getClient(TranslatorOptions.Builder()
             .setSourceLanguage(TranslateLanguage.ENGLISH).setTargetLanguage(target).build())
         val started = video
@@ -1144,7 +1174,7 @@ class PlayerActivity : Activity() {
         }
         fun next(n: Int) {
             if (cancelled || isDestroyed || video != started) { stop(null); return }
-            if (n == blocks.size) {
+            if (n == parts.size) {
                 val file = java.io.File(cacheDir, "translated_$target.srt")
                 file.writeText(result.toString())
                 stop(null)
@@ -1153,15 +1183,11 @@ class PlayerActivity : Activity() {
                 if (window.decorView.windowVisibility != View.VISIBLE) player.pause()
                 return
             }
-            progress.setMessage("Translating ${n * 100 / blocks.size}%")
-            val lines = blocks[n].split("\n")
-            val time = lines.indexOfFirst { it.contains("-->") }
-            val words = if (time < 0) "" else
-                lines.drop(time + 1).joinToString(" ").replace(Regex("<[^>]*>"), "")
-            if (words.isBlank()) { progress.window?.decorView?.post { next(n + 1) }; return }
+            progress.setMessage("Translating ${n * 100 / parts.size}%")
+            val (time, words) = parts[n]
             translator.translate(words)
                 .addOnSuccessListener {
-                    result.append("${n + 1}\n${lines[time]}\n$it\n\n")
+                    result.append("${n + 1}\n$time\n$it\n\n")
                     next(n + 1)
                 }
                 .addOnFailureListener { stop("Translation failed") }
