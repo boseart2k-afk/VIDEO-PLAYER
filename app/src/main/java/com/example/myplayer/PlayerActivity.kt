@@ -55,6 +55,7 @@ class PlayerActivity : Activity() {
     private var dragging = false
     private var inPopup = false
     private var picking = false
+    private var equalizer: android.media.audiofx.Equalizer? = null
     private var list = arrayOf<String>()
     private lateinit var heading: TextView
     private lateinit var details: TextView
@@ -106,6 +107,7 @@ class PlayerActivity : Activity() {
                     "Cannot play this video: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
             }
         })
+        setupEqualizer()
         view = PlayerView(this)
         view.player = player
         view.useController = false
@@ -141,8 +143,10 @@ class PlayerActivity : Activity() {
     }
 
     // Saved position, or the beginning when Resume is off in Settings
-    private fun startAt() =
-        if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("resume", true))
+    private fun startAt(): Long =
+        // Live streams should open at the live point
+        if (video.toString().contains(".m3u8")) C.TIME_UNSET
+        else if (getSharedPreferences("settings", MODE_PRIVATE).getBoolean("resume", true))
             prefs.getLong(video.toString(), 0)
         else 0L
 
@@ -317,7 +321,7 @@ class PlayerActivity : Activity() {
         panel = capsule()
         panel.visibility = View.GONE
         fun tile(value: String, action: (TextView) -> Unit) = label(value).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(68), dp(52))
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(52))
             setOnClickListener {
                 action(this)
                 panel.visibility = View.GONE
@@ -334,6 +338,7 @@ class PlayerActivity : Activity() {
         })
         panel.addView(tile("Screen\nshot") { _ -> screenshot() })
         panel.addView(tile("Book\nmark") { _ -> showMarks() })
+        panel.addView(tile("Audio\nEQ") { _ -> showEqualizer() })
         if (android.os.Build.VERSION.SDK_INT >= 26)
             panel.addView(tile("Popup") { _ -> popup() })
         val panelAt = LinearLayout.LayoutParams(-2, -2)
@@ -510,7 +515,8 @@ class PlayerActivity : Activity() {
             }
         } catch (e: Exception) { }
         heading.text = title
-        details.text = "%.2f GB".format(size / 1_073_741_824.0)
+        details.text = if (video.scheme?.startsWith("http") == true) "Network stream"
+            else "%.2f GB".format(size / 1_073_741_824.0)
     }
 
     private fun step(by: Int) {
@@ -525,6 +531,60 @@ class PlayerActivity : Activity() {
         player.prepare()
         player.play()
         showInfo()
+    }
+
+    private val eqPrefs by lazy { getSharedPreferences("eq", MODE_PRIVATE) }
+
+    private fun setupEqualizer() {
+        try {
+            val eq = android.media.audiofx.Equalizer(0, player.audioSessionId)
+            for (i in 0 until eq.numberOfBands)
+                eq.setBandLevel(i.toShort(), eqPrefs.getInt("band$i", 0).toShort())
+            eq.enabled = true
+            equalizer = eq
+        } catch (e: Exception) { equalizer = null }
+    }
+
+    private fun showEqualizer() {
+        val eq = equalizer
+        if (eq == null) {
+            Toast.makeText(this, "Equalizer is not supported on this phone", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(16), dp(8), dp(16), dp(8))
+        val low = eq.bandLevelRange[0].toInt()
+        val high = eq.bandLevelRange[1].toInt()
+        val bars = mutableListOf<SeekBar>()
+        for (i in 0 until eq.numberOfBands) {
+            val band = i.toShort()
+            val hz = eq.getCenterFreq(band) / 1000
+            box.addView(label(if (hz >= 1000) "${hz / 1000} kHz" else "$hz Hz"))
+            val bar = SeekBar(this)
+            bar.max = high - low
+            bar.progress = eq.getBandLevel(band) - low
+            bar.progressTintList = android.content.res.ColorStateList.valueOf(accent)
+            bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar, value: Int, fromUser: Boolean) {
+                    eq.setBandLevel(band, (value + low).toShort())
+                    eqPrefs.edit().putInt("band$i", value + low).apply()
+                }
+                override fun onStartTrackingTouch(s: SeekBar) {}
+                override fun onStopTrackingTouch(s: SeekBar) {}
+            })
+            bars += bar
+            box.addView(bar, LinearLayout.LayoutParams(-1, dp(40)))
+        }
+        val reset = label("Reset")
+        reset.background = shape(0xFF3A3550.toInt())
+        reset.setOnClickListener { for (bar in bars) bar.progress = -low }
+        box.addView(reset, LinearLayout.LayoutParams(-1, dp(44)))
+        val scroll = ScrollView(this)
+        scroll.addView(box)
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Equalizer").setView(scroll).setPositiveButton("Done", null)
+        sidePanel(dialog.show())
     }
 
     private fun liftSubtitles(up: Boolean) {
@@ -844,6 +904,7 @@ class PlayerActivity : Activity() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         stopKeeping()
+        equalizer?.release()
         if (::player.isInitialized) player.release()
         super.onDestroy()
     }

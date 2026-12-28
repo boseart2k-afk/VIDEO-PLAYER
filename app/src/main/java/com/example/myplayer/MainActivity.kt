@@ -94,6 +94,11 @@ class MainActivity : Activity() {
         bar.setPadding(dp(20), dp(12), dp(20), dp(8))
         bar.addView(header, LinearLayout.LayoutParams(0, -2, 1f))
         bar.addView(find)
+        val link = text("URL", 14f, Color.WHITE)
+        link.typeface = Typeface.DEFAULT_BOLD
+        link.setPadding(dp(18), dp(8), 0, dp(8))
+        link.setOnClickListener { openLink() }
+        bar.addView(link)
         val gear = text("⚙", 24f, Color.WHITE)
         gear.setPadding(dp(18), 0, 0, 0)
         gear.setOnClickListener { showSettings() }
@@ -226,6 +231,25 @@ class MainActivity : Activity() {
             startActivity(Intent(this, PlayerActivity::class.java).setData(shown[i].uri)
                 .putExtra("list", shown.map { it.uri.toString() }.toTypedArray()))
         }
+    }
+
+    // Play a direct video link without downloading it
+    private fun openLink() {
+        val input = EditText(this)
+        input.hint = "https://example.com/video.mp4"
+        input.setSingleLine()
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Network stream")
+            .setView(input)
+            .setPositiveButton("Play") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.startsWith("http://", true) || url.startsWith("https://", true))
+                    startActivity(Intent(this, PlayerActivity::class.java).setData(Uri.parse(url)))
+                else Toast.makeText(this, "Enter a link that starts with http or https",
+                    Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showSettings() {
