@@ -23,7 +23,7 @@ class KeepService : Service() {
         val tap = PendingIntent.getActivity(this, 0, open,
             if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
         startForeground(1, builder.setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Vibe Play").setContentText("Background-la play aagudhu")
+            .setContentTitle("Vibe Play").setContentText("Playing in background")
             .setContentIntent(tap).build())
         return START_NOT_STICKY
     }

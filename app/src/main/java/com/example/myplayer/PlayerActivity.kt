@@ -103,7 +103,7 @@ class PlayerActivity : Activity() {
             }
             override fun onPlayerError(error: PlaybackException) {
                 Toast.makeText(this@PlayerActivity,
-                    "Video play aagala: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
+                    "Cannot play this video: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
             }
         })
         view = PlayerView(this)
@@ -648,7 +648,7 @@ class PlayerActivity : Activity() {
         fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
         val surface = view.videoSurfaceView as? SurfaceView
         if (android.os.Build.VERSION.SDK_INT < 29 || surface == null || surface.width == 0) {
-            say("Screenshot intha phone-la mudiyaathu")
+            say("Screenshot is not supported on this phone")
             return
         }
         val bitmap = Bitmap.createBitmap(surface.width, surface.height, Bitmap.Config.ARGB_8888)
@@ -665,7 +665,7 @@ class PlayerActivity : Activity() {
                     saved = bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
                 }
             } catch (e: Exception) { }
-            say(if (saved) "Screenshot saved: Pictures/MyPlayer" else "Screenshot fail")
+            say(if (saved) "Screenshot saved: Pictures/MyPlayer" else "Screenshot failed")
         }, handler)
     }
 
@@ -838,7 +838,7 @@ class PlayerActivity : Activity() {
             inPopup = enterPictureInPictureMode(params.build())
         } catch (e: Exception) { }
         if (inPopup) hide.run()
-        else Toast.makeText(this, "Popup intha phone-la mudiyaathu", Toast.LENGTH_SHORT).show()
+        else Toast.makeText(this, "Popup is not supported on this phone", Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {

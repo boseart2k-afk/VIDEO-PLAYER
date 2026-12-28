@@ -133,7 +133,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, results: IntArray) {
         if (allowed()) { load(); show() }
-        else Toast.makeText(this, "Video permission venum", Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, "Video permission is required", Toast.LENGTH_LONG).show()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
@@ -250,7 +250,7 @@ class MainActivity : Activity() {
             settings.edit().putBoolean("resume", on).apply()
         }
         root.addView(resume, LinearLayout.LayoutParams(-1, dp(48)))
-        root.addView(text("Video-a vitta edathula irundhu thodarum", 12f,
+        root.addView(text("Continue from where you stopped", 12f,
             Color.parseColor("#A9A5B8")))
 
         val background = Switch(this)
@@ -264,7 +264,7 @@ class MainActivity : Activity() {
                 requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 3)
         }
         root.addView(background, LinearLayout.LayoutParams(-1, dp(48)))
-        root.addView(text("Screen off / vera app-la sound thodarum", 12f,
+        root.addView(text("Keep playing sound when the screen is off or in another app", 12f,
             Color.parseColor("#A9A5B8")))
 
         fun heading(value: String) {
@@ -305,7 +305,7 @@ class MainActivity : Activity() {
 
         heading("Subtitle style")
         val subs = getSharedPreferences("subs", MODE_PRIVATE)
-        val sample = text("Subtitle preview\nஇது ஒரு உதாரணம்", 16f, Color.WHITE)
+        val sample = text("Subtitle preview\nThis is how it looks", 16f, Color.WHITE)
         sample.gravity = Gravity.CENTER
         sample.setShadowLayer(4f, 0f, 0f, Color.BLACK)
         val screen = FrameLayout(this)
