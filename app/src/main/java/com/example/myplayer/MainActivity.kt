@@ -114,7 +114,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (allowed()) { load(); show() }
+        if (allowed()) {
+            // Keep the list where it was after returning from the player
+            val at = if (list.adapter != null) list.onSaveInstanceState() else null
+            load()
+            show()
+            if (at != null) list.onRestoreInstanceState(at)
+        }
     }
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, results: IntArray) {
