@@ -253,6 +253,20 @@ class MainActivity : Activity() {
         root.addView(text("Video-a vitta edathula irundhu thodarum", 12f,
             Color.parseColor("#A9A5B8")))
 
+        val background = Switch(this)
+        background.text = "Background audio"
+        background.textSize = 16f
+        background.setTextColor(Color.WHITE)
+        background.isChecked = settings.getBoolean("background", false)
+        background.setOnCheckedChangeListener { _, on ->
+            settings.edit().putBoolean("background", on).apply()
+            if (on && Build.VERSION.SDK_INT >= 33)
+                requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 3)
+        }
+        root.addView(background, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(text("Screen off / vera app-la sound thodarum", 12f,
+            Color.parseColor("#A9A5B8")))
+
         fun heading(value: String) {
             val t = text(value, 16f, accent)
             t.setPadding(0, dp(28), 0, dp(10))

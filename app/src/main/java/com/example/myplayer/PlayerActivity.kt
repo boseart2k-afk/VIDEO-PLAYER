@@ -53,6 +53,8 @@ class PlayerActivity : Activity() {
         rightBar.visibility = View.GONE
     }
     private var dragging = false
+    private var inPopup = false
+    private var picking = false
     private var list = arrayOf<String>()
     private lateinit var heading: TextView
     private lateinit var details: TextView
@@ -96,6 +98,9 @@ class PlayerActivity : Activity() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
         player.setHandleAudioBecomingNoisy(true)
         player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED) stopKeeping()
+            }
             override fun onPlayerError(error: PlaybackException) {
                 Toast.makeText(this@PlayerActivity,
                     "Video play aagala: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
@@ -329,6 +334,8 @@ class PlayerActivity : Activity() {
         })
         panel.addView(tile("Screen\nshot") { _ -> screenshot() })
         panel.addView(tile("Book\nmark") { _ -> showMarks() })
+        if (android.os.Build.VERSION.SDK_INT >= 26)
+            panel.addView(tile("Popup") { _ -> popup() })
         val panelAt = LinearLayout.LayoutParams(-2, -2)
         panelAt.gravity = Gravity.END
         top.addView(panel, panelAt)
@@ -525,6 +532,7 @@ class PlayerActivity : Activity() {
     }
 
     private fun showControls() {
+        if (inPopup) { hide.run(); return }
         liftSubtitles(!locked)
         handler.removeCallbacks(hide)
         controls.visibility = if (locked) View.GONE else View.VISIBLE
@@ -581,6 +589,7 @@ class PlayerActivity : Activity() {
                 d.dismiss()
             }
         if (isText) dialog.setNeutralButton("Open file") { _, _ ->
+            picking = true
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
         }
@@ -798,11 +807,43 @@ class PlayerActivity : Activity() {
         val position = if (player.playbackState == Player.STATE_ENDED) 0 else player.currentPosition
         prefs.edit().putLong(video.toString(), position)
             .putLong("at:$video", System.currentTimeMillis()).apply()
-        player.pause()
+        val keep = !isFinishing && !inPopup && !picking && player.playWhenReady &&
+            getSharedPreferences("settings", MODE_PRIVATE).getBoolean("background", false)
+        if (!keep) { player.pause(); return }
+        try {
+            val service = Intent(this, KeepService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service)
+            else startService(service)
+        } catch (e: Exception) { player.pause() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        inPopup = false
+        picking = false
+        stopKeeping()
+    }
+
+    private fun stopKeeping() { stopService(Intent(this, KeepService::class.java)) }
+
+    // Small floating window (Android 8 and later)
+    private fun popup() {
+        if (android.os.Build.VERSION.SDK_INT < 26) return
+        val params = android.app.PictureInPictureParams.Builder()
+        val size = player.videoSize
+        if (size.width > 0 && size.height > 0 &&
+            size.width.toFloat() / size.height in 0.42f..2.38f)
+            params.setAspectRatio(android.util.Rational(size.width, size.height))
+        try {
+            inPopup = enterPictureInPictureMode(params.build())
+        } catch (e: Exception) { }
+        if (inPopup) hide.run()
+        else Toast.makeText(this, "Popup intha phone-la mudiyaathu", Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        stopKeeping()
         if (::player.isInitialized) player.release()
         super.onDestroy()
     }
