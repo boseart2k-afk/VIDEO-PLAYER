@@ -19,6 +19,9 @@ import android.widget.*
 import androidx.media3.common.*
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import kotlin.math.abs
@@ -55,6 +58,9 @@ class PlayerActivity : Activity() {
     private var dragging = false
     private var inPopup = false
     private var picking = false
+    // Voice sync: positive plays the voice later, negative earlier
+    @Volatile private var delayUs = 0L
+    private val syncPrefs by lazy { getSharedPreferences("sync", MODE_PRIVATE) }
     private var equalizer: android.media.audiofx.Equalizer? = null
     private var list = arrayOf<String>()
     private lateinit var heading: TextView
@@ -89,7 +95,25 @@ class PlayerActivity : Activity() {
         video = intent.data ?: return finish()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         // Phone decoders first, FFmpeg for audio they cannot play (EAC3, DTS...)
-        val renderers = DefaultRenderersFactory(this)
+        delayUs = syncPrefs.getInt(video.toString(), 0) * 1000L
+        val factory = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: android.content.Context,
+                    enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
+                val sink = DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build()
+                // The picture follows the audio clock, so shifting the clock shifts the voice
+                return object : ForwardingAudioSink(sink) {
+                    override fun getCurrentPositionUs(sourceEnded: Boolean): Long {
+                        val position = super.getCurrentPositionUs(sourceEnded)
+                        return if (position == AudioSink.CURRENT_POSITION_NOT_SET) position
+                        else position + delayUs
+                    }
+                }
+            }
+        }
+        val renderers = factory
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         player = ExoPlayer.Builder(this, renderers).build()
@@ -525,6 +549,7 @@ class PlayerActivity : Activity() {
         prefs.edit().putLong(video.toString(), player.currentPosition)
             .putLong("at:$video", System.currentTimeMillis()).apply()
         video = Uri.parse(list[i + by])
+        delayUs = syncPrefs.getInt(video.toString(), 0) * 1000L
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverrides().build()
         player.setMediaItem(MediaItem.fromUri(video), startAt())
@@ -613,6 +638,39 @@ class PlayerActivity : Activity() {
         sidePanel(dialog.show())
     }
 
+    private fun voiceSync() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(16), dp(8), dp(16), dp(8))
+        val value = label("")
+        value.textSize = 22f
+        box.addView(value, LinearLayout.LayoutParams(-1, dp(56)))
+        fun refresh() { value.text = "%+.1f sec".format(delayUs / 1_000_000.0) }
+        fun change(ms: Int) {
+            val to = ms.coerceIn(-5000, 5000)
+            delayUs = to * 1000L
+            syncPrefs.edit().putInt(video.toString(), to).apply()
+            player.seekTo(player.currentPosition)
+            refresh()
+        }
+        fun pill(name: String, action: () -> Unit) {
+            val view = label(name)
+            view.background = shape(0xFF3A3550.toInt())
+            view.setOnClickListener { action() }
+            val at = LinearLayout.LayoutParams(-1, dp(48))
+            at.setMargins(0, dp(4), 0, dp(4))
+            box.addView(view, at)
+        }
+        pill("Voice comes early") { change((delayUs / 1000).toInt() + 100) }
+        pill("Voice comes late") { change((delayUs / 1000).toInt() - 100) }
+        pill("Reset") { change(0) }
+        refresh()
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Voice sync").setView(box).setPositiveButton("Done", null).show()
+        dialog.window?.setDimAmount(0f)
+        sidePanel(dialog)
+    }
+
     private fun liftSubtitles(up: Boolean) {
         view.subtitleView?.setBottomPaddingFraction(if (up) 0.32f else 0.08f)
     }
@@ -680,6 +738,7 @@ class PlayerActivity : Activity() {
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
         }
         if (isText) dialog.setNegativeButton("Style") { _, _ -> chooseStyle() }
+        else dialog.setNeutralButton("Voice sync") { _, _ -> voiceSync() }
         sidePanel(dialog.show())
     }
 
