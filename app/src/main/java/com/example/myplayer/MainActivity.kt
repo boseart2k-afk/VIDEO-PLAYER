@@ -39,6 +39,8 @@ class MainActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var nav: LinearLayout
     private var videos = listOf<Video>()
+    private var renameUri: Uri? = null
+    private var renameTo = ""
     private var tab = 1 // Home, Folders, Favorites, Recent
     private val favourites by lazy { getSharedPreferences("favourites", MODE_PRIVATE) }
     private var openFolder: String? = null
@@ -177,6 +179,7 @@ class MainActivity : Activity() {
         val words = search.text.toString().trim()
         val folders = tab == 1 && openFolder == null && words.isEmpty()
         if (folders) {
+            list.onItemLongClickListener = null
             header.text = android.text.SpannableString("VIBE PLAY").apply {
                 setSpan(android.text.style.ForegroundColorSpan(accent), 5, 9, 0)
             }
@@ -239,9 +242,64 @@ class MainActivity : Activity() {
             val quality = if (v.height > 0) "  •  ${v.height}p" else ""
             row(picture(v), 112, 64, v.name, length + quality, heart)
         }
+        list.setOnItemLongClickListener { _, _, i, _ -> fileOptions(shown[i]); true }
         list.setOnItemClickListener { _, _, i, _ ->
             startActivity(Intent(this, PlayerActivity::class.java).setData(shown[i].uri)
                 .putExtra("list", shown.map { it.uri.toString() }.toTypedArray()))
+        }
+    }
+
+    // Long press menu. Rename and delete need Android 11 or later.
+    private fun fileOptions(v: Video) {
+        val choices = if (Build.VERSION.SDK_INT >= 30) arrayOf("Share", "Rename", "Delete")
+            else arrayOf("Share")
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle(v.name)
+            .setItems(choices) { _, i ->
+                when (i) {
+                    0 -> startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND)
+                        .setType("video/*").putExtra(Intent.EXTRA_STREAM, v.uri)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share video"))
+                    1 -> rename(v)
+                    2 -> if (Build.VERSION.SDK_INT >= 30) // Android asks the user to confirm
+                        startIntentSenderForResult(MediaStore.createDeleteRequest(
+                            contentResolver, listOf(v.uri)).intentSender, 10, null, 0, 0, 0)
+                }
+                Unit
+            }
+            .show()
+    }
+
+    private fun rename(v: Video) {
+        val ending = v.name.substringAfterLast('.', "")
+        val input = EditText(this)
+        input.setSingleLine()
+        input.setText(v.name.substringBeforeLast('.'))
+        android.app.AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Rename")
+            .setView(input)
+            .setPositiveButton("OK") { _, _ ->
+                val name = input.text.toString().trim()
+                if (Build.VERSION.SDK_INT >= 30 && name.isNotEmpty() && !name.contains('/')) {
+                    renameUri = v.uri
+                    renameTo = if (ending.isEmpty()) name else "$name.$ending"
+                    startIntentSenderForResult(MediaStore.createWriteRequest(
+                        contentResolver, listOf(v.uri)).intentSender, 11, null, 0, 0, 0)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        val uri = renameUri
+        if (request != 11 || result != RESULT_OK || uri == null) return
+        try {
+            val values = android.content.ContentValues()
+            values.put("_display_name", renameTo)
+            contentResolver.update(uri, values, null, null)
+        } catch (e: Exception) {
+            Toast.makeText(this, "Rename failed", Toast.LENGTH_SHORT).show()
         }
     }
 
