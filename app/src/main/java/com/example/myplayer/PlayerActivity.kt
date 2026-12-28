@@ -17,6 +17,9 @@ import android.provider.OpenableColumns
 import android.view.*
 import android.widget.*
 import androidx.media3.common.*
+import com.google.mlkit.nl.translate.TranslateLanguage
+import com.google.mlkit.nl.translate.Translation
+import com.google.mlkit.nl.translate.TranslatorOptions
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
@@ -292,8 +295,10 @@ class PlayerActivity : Activity() {
                     }
                 }
                 "rotate" -> {
-                    c.drawArc(5f, 5f, 19f, 19f, 30f, 290f, false, p)
-                    line(18f, 8f, 18f, 3f); line(18f, 8f, 13f, 8f)
+                    c.drawRoundRect(3f, 3f, 11f, 19f, 2f, 2f, p)
+                    c.drawRoundRect(3f, 12f, 21f, 20f, 2f, 2f, p)
+                    c.drawArc(8f, 4f, 19f, 15f, 270f, 90f, false, p)
+                    line(19f, 9.5f, 16.5f, 7.5f); line(19f, 9.5f, 21.5f, 7f)
                 }
                 "lock" -> {
                     c.drawRoundRect(5f, 11f, 19f, 21f, 2f, 2f, p)
@@ -427,7 +432,6 @@ class PlayerActivity : Activity() {
             sized += child
         }
         add(button("lock", 40) { locked = true })
-        add(button("rewind", 40) { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) })
         add(button("prev", 40) { step(-1) })
         playButton = button("pause", 56) { playPause() }
         playButton.background = GradientDrawable().apply {
@@ -436,7 +440,6 @@ class PlayerActivity : Activity() {
         }
         add(playButton, 56, 1.4f)
         add(button("next", 40) { step(1) })
-        add(button("forward", 40) { player.seekTo(player.currentPosition + 10_000) })
         add(button("fit", 40) {
             view.resizeMode =
                 if (view.resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT)
@@ -976,6 +979,71 @@ class PlayerActivity : Activity() {
             name.endsWith(".ass") || name.endsWith(".ssa") -> MimeTypes.TEXT_SSA
             else -> MimeTypes.APPLICATION_SUBRIP
         }
+        if (type != MimeTypes.APPLICATION_SUBRIP) { loadSubtitle(uri, type); return }
+        val names = arrayOf("Original", "Tamil", "Hindi", "Telugu", "Kannada")
+        val codes = arrayOf("", TranslateLanguage.TAMIL, TranslateLanguage.HINDI,
+            TranslateLanguage.TELUGU, TranslateLanguage.KANNADA)
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("English to... (Google Translate)")
+            .setItems(names) { _, i ->
+                if (i == 0) loadSubtitle(uri, type) else translate(uri, codes[i])
+            }
+            .show()
+    }
+
+    // Translates an English .srt line by line on the phone, then shows the result
+    private fun translate(uri: Uri, target: String) {
+        fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+        val blocks = try {
+            contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+                .removePrefix("\uFEFF").replace("\r", "").trim().split(Regex("\n\\s*\n"))
+        } catch (e: Exception) { say("Cannot read this file"); return }
+        val translator = Translation.getClient(TranslatorOptions.Builder()
+            .setSourceLanguage(TranslateLanguage.ENGLISH).setTargetLanguage(target).build())
+        val started = video
+        var cancelled = false
+        val progress = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Translated by Google")
+            .setMessage("Getting language (first time needs internet)...")
+            .setNegativeButton("Cancel") { _, _ -> cancelled = true }
+            .setCancelable(false).show()
+        val result = StringBuilder()
+        fun stop(message: String?) {
+            translator.close()
+            if (isDestroyed) return
+            progress.dismiss()
+            if (message != null) say(message)
+        }
+        fun next(n: Int) {
+            if (cancelled || isDestroyed || video != started) { stop(null); return }
+            if (n == blocks.size) {
+                val file = java.io.File(cacheDir, "translated_$target.srt")
+                file.writeText(result.toString())
+                stop(null)
+                loadSubtitle(Uri.fromFile(file), MimeTypes.APPLICATION_SUBRIP)
+                // Do not start playing if the user has left the app meanwhile
+                if (window.decorView.windowVisibility != View.VISIBLE) player.pause()
+                return
+            }
+            progress.setMessage("Translating ${n * 100 / blocks.size}%")
+            val lines = blocks[n].split("\n")
+            val time = lines.indexOfFirst { it.contains("-->") }
+            val words = if (time < 0) "" else
+                lines.drop(time + 1).joinToString(" ").replace(Regex("<[^>]*>"), "")
+            if (words.isBlank()) { progress.window?.decorView?.post { next(n + 1) }; return }
+            translator.translate(words)
+                .addOnSuccessListener {
+                    result.append("${n + 1}\n${lines[time]}\n$it\n\n")
+                    next(n + 1)
+                }
+                .addOnFailureListener { stop("Translation failed") }
+        }
+        translator.downloadModelIfNeeded()
+            .addOnSuccessListener { next(0) }
+            .addOnFailureListener { stop("Download failed. Check internet.") }
+    }
+
+    private fun loadSubtitle(uri: Uri, type: String) {
         val subtitle = MediaItem.SubtitleConfiguration.Builder(uri)
             .setMimeType(type).setSelectionFlags(C.SELECTION_FLAG_DEFAULT).build()
         val position = player.currentPosition
