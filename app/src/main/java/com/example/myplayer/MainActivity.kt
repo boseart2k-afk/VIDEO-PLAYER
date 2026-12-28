@@ -30,7 +30,7 @@ class MainActivity : Activity() {
 
     private val accent by lazy {
         Color.parseColor(getSharedPreferences("settings", MODE_PRIVATE)
-            .getString("accent", "#8C7AE6"))
+            .getString("accent", "#E6A84A"))
     }
     private val dark = Color.parseColor("#101116")
     private val card = Color.parseColor("#1A1B23")

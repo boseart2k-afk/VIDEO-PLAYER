@@ -31,7 +31,7 @@ class PlayerActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val accent by lazy {
         Color.parseColor(getSharedPreferences("settings", MODE_PRIVATE)
-            .getString("accent", "#8C7AE6"))
+            .getString("accent", "#E6A84A"))
     }
     private lateinit var controls: FrameLayout
     private lateinit var unlock: ImageView
@@ -560,7 +560,8 @@ class PlayerActivity : Activity() {
         for (i in 0 until eq.numberOfBands) {
             val band = i.toShort()
             val hz = eq.getCenterFreq(band) / 1000
-            box.addView(label(if (hz >= 1000) "${hz / 1000} kHz" else "$hz Hz"))
+            val kind = if (hz < 250) "Bass" else if (hz < 4000) "Voice" else "Treble"
+            box.addView(label(kind + "  •  " + if (hz >= 1000) "${hz / 1000} kHz" else "$hz Hz"))
             val bar = SeekBar(this)
             bar.max = high - low
             bar.progress = eq.getBandLevel(band) - low
@@ -576,10 +577,35 @@ class PlayerActivity : Activity() {
             bars += bar
             box.addView(bar, LinearLayout.LayoutParams(-1, dp(40)))
         }
-        val reset = label("Reset")
-        reset.background = shape(0xFF3A3550.toInt())
-        reset.setOnClickListener { for (bar in bars) bar.progress = -low }
-        box.addView(reset, LinearLayout.LayoutParams(-1, dp(44)))
+        // One-tap sound styles. Gain is in millibels for each frequency in Hz.
+        fun preset(gain: (Int) -> Int) {
+            for ((i, bar) in bars.withIndex()) {
+                val hz = eq.getCenterFreq(i.toShort()) / 1000
+                bar.progress = gain(hz).coerceIn(low, high) - low
+            }
+        }
+        val styles = listOf<Pair<String, (Int) -> Int>>(
+            "Normal" to { _ -> 0 },
+            "Bass" to { hz -> if (hz <= 120) 600 else if (hz <= 400) 350 else 0 },
+            "Treble" to { hz -> if (hz >= 10000) 600 else if (hz >= 3000) 400 else 0 },
+            "Voice" to { hz ->
+                if (hz < 200) -200 else if (hz < 600) 100 else if (hz <= 4000) 450 else 0 },
+            "Chill" to { hz ->
+                if (hz <= 120) 200 else if (hz <= 400) 100 else if (hz <= 1500) 0
+                else if (hz <= 5000) -100 else -250 })
+        var line = LinearLayout(this)
+        for ((n, style) in styles.withIndex()) {
+            if (n % 3 == 0) {
+                line = LinearLayout(this)
+                box.addView(line, n / 3)
+            }
+            val pill = label(style.first)
+            pill.background = shape(0xFF3A3550.toInt())
+            pill.setOnClickListener { preset(style.second) }
+            val at = LinearLayout.LayoutParams(0, dp(44), 1f)
+            at.setMargins(dp(3), dp(3), dp(3), dp(3))
+            line.addView(pill, at)
+        }
         val scroll = ScrollView(this)
         scroll.addView(box)
         val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
