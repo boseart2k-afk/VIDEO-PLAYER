@@ -74,7 +74,9 @@ class PlayerActivity : Activity() {
                 now.text = time(player.currentPosition)
             }
             if (a >= 0 && b > a && player.currentPosition >= b) player.seekTo(a)
-            playButton.setImageDrawable(icon(if (player.playWhenReady) "pause" else "play"))
+            playButton.setImageDrawable(icon(
+                if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) "pause"
+                else "play"))
             handler.postDelayed(this, 300)
         }
     }
@@ -88,6 +90,17 @@ class PlayerActivity : Activity() {
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
         player = ExoPlayer.Builder(this, renderers).build()
+        // Pause for calls / other apps, and when headphones are removed
+        player.setAudioAttributes(AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+        player.setHandleAudioBecomingNoisy(true)
+        player.addListener(object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) {
+                Toast.makeText(this@PlayerActivity,
+                    "Video play aagala: ${error.errorCodeName}", Toast.LENGTH_LONG).show()
+            }
+        })
         view = PlayerView(this)
         view.player = player
         view.useController = false
@@ -112,6 +125,14 @@ class PlayerActivity : Activity() {
         player.play()
         handler.post(tick)
         showControls()
+    }
+
+    // After the video ends, play starts it again from the beginning
+    private fun playPause() {
+        if (player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(0)
+            player.play()
+        } else if (player.playWhenReady) player.pause() else player.play()
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
@@ -350,7 +371,7 @@ class PlayerActivity : Activity() {
         add(button("lock", 40) { locked = true })
         add(button("rewind", 40) { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)) })
         add(button("prev", 40) { step(-1) })
-        playButton = button("pause", 56) { if (player.playWhenReady) player.pause() else player.play() }
+        playButton = button("pause", 56) { playPause() }
         playButton.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setStroke(dp(2), accent)
@@ -734,7 +755,7 @@ class PlayerActivity : Activity() {
             }
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 if (locked) return true
-                if (player.isPlaying) player.pause() else player.play()
+                playPause()
                 return true
             }
         })
@@ -756,7 +777,7 @@ class PlayerActivity : Activity() {
         if (request != 2 || result != RESULT_OK) return
         var name = ""
         contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) name = it.getString(0).lowercase() }
+            ?.use { if (it.moveToFirst()) name = it.getString(0)?.lowercase() ?: "" }
         val type = when {
             name.endsWith(".vtt") -> MimeTypes.TEXT_VTT
             name.endsWith(".ass") || name.endsWith(".ssa") -> MimeTypes.TEXT_SSA
