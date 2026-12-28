@@ -762,11 +762,7 @@ class PlayerActivity : Activity() {
                 player.trackSelectionParameters = p.build()
                 d.dismiss()
             }
-        if (isText) dialog.setNeutralButton("Open file") { _, _ ->
-            picking = true
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
-        }
+        if (isText) dialog.setNeutralButton("Add") { _, _ -> addSubtitle() }
         if (isText) dialog.setNegativeButton("Style") { _, _ -> chooseStyle() }
         else dialog.setNeutralButton("Voice sync") { _, _ ->
             delayPanel("Voice", video.toString(), 100, delayUs) { delayUs = it }
@@ -980,6 +976,11 @@ class PlayerActivity : Activity() {
             else -> MimeTypes.APPLICATION_SUBRIP
         }
         if (type != MimeTypes.APPLICATION_SUBRIP) { loadSubtitle(uri, type); return }
+        askLanguage(uri)
+    }
+
+    private fun askLanguage(uri: Uri) {
+        val type = MimeTypes.APPLICATION_SUBRIP
         val names = arrayOf("Original", "Tamil", "Hindi", "Telugu", "Kannada")
         val codes = arrayOf("", TranslateLanguage.TAMIL, TranslateLanguage.HINDI,
             TranslateLanguage.TELUGU, TranslateLanguage.KANNADA)
@@ -989,6 +990,133 @@ class PlayerActivity : Activity() {
                 if (i == 0) loadSubtitle(uri, type) else translate(uri, codes[i])
             }
             .show()
+    }
+
+    private val online by lazy { getSharedPreferences("online", MODE_PRIVATE) }
+
+    private fun popupBuilder() =
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+
+    private fun note(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+    private fun addSubtitle() {
+        popupBuilder().setTitle("Add subtitle")
+            .setItems(arrayOf("From phone", "Download online", "OpenSubtitles account")) { _, i ->
+                if (i == 0) {
+                    picking = true
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
+                } else if (i == 1 && online.getString("key", "")!!.isNotEmpty()) searchBox()
+                else account()
+            }
+            .show()
+    }
+
+    private fun account() {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(dp(20), dp(8), dp(20), 0)
+        fun field(hint: String, saved: String, type: Int): android.widget.EditText {
+            val input = android.widget.EditText(this)
+            input.hint = hint
+            input.inputType = type
+            input.setText(online.getString(saved, ""))
+            box.addView(input)
+            return input
+        }
+        val plain = android.text.InputType.TYPE_CLASS_TEXT
+        val key = field("API key", "key", plain)
+        val user = field("Username", "user", plain)
+        val pass = field("Password", "pass",
+            plain or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        popupBuilder().setTitle("OpenSubtitles.com account").setView(box)
+            .setPositiveButton("Save") { _, _ ->
+                online.edit().putString("key", key.text.toString().trim())
+                    .putString("user", user.text.toString().trim())
+                    .putString("pass", pass.text.toString()).apply()
+                if (key.text.isNotBlank()) searchBox()
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    // Runs on a background thread. Sends JSON when a body is given.
+    private fun api(path: String, body: org.json.JSONObject?, token: String?): org.json.JSONObject {
+        val link = java.net.URL("https://api.opensubtitles.com/api/v1/$path")
+        val web = link.openConnection() as java.net.HttpURLConnection
+        web.connectTimeout = 15000
+        web.readTimeout = 15000
+        web.setRequestProperty("Api-Key", online.getString("key", ""))
+        web.setRequestProperty("User-Agent", "VibePlay v1.0")
+        web.setRequestProperty("Accept", "application/json")
+        if (token != null) web.setRequestProperty("Authorization", "Bearer $token")
+        if (body != null) {
+            web.doOutput = true
+            web.setRequestProperty("Content-Type", "application/json")
+            web.outputStream.use { it.write(body.toString().toByteArray()) }
+        }
+        if (web.responseCode != 200) throw Exception("Error ${web.responseCode}")
+        return org.json.JSONObject(web.inputStream.bufferedReader().use { it.readText() })
+    }
+
+    private fun background(work: () -> Unit) {
+        Thread {
+            try { work() } catch (e: Exception) {
+                runOnUiThread { if (!isDestroyed) note("Download problem: ${e.message}") }
+            }
+        }.start()
+    }
+
+    private fun searchBox() {
+        val input = android.widget.EditText(this)
+        input.setSingleLine()
+        input.setText(heading.text.toString().substringBeforeLast('.')
+            .replace('.', ' ').replace('_', ' '))
+        popupBuilder().setTitle("Search English subtitle").setView(input)
+            .setPositiveButton("Search") { _, _ -> search(input.text.toString().trim()) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun search(query: String) {
+        note("Searching...")
+        val started = video
+        background {
+            val words = java.net.URLEncoder.encode(query.lowercase(), "UTF-8")
+            val data = api("subtitles?languages=en&query=$words", null, null).getJSONArray("data")
+            val names = mutableListOf<String>()
+            val ids = mutableListOf<Long>()
+            for (n in 0 until data.length()) {
+                val info = data.getJSONObject(n).getJSONObject("attributes")
+                val file = info.getJSONArray("files").optJSONObject(0) ?: continue
+                names += file.optString("file_name", info.optString("release"))
+                ids += file.getLong("file_id")
+            }
+            runOnUiThread {
+                if (isDestroyed || video != started) return@runOnUiThread
+                if (ids.isEmpty()) note("No subtitle found. Try a shorter name.")
+                else popupBuilder().setTitle("Choose subtitle")
+                    .setItems(names.toTypedArray()) { _, i -> download(ids[i]) }.show()
+            }
+        }
+    }
+
+    private fun download(id: Long) {
+        note("Downloading...")
+        val started = video
+        background {
+            val user = online.getString("user", "")!!
+            val token = if (user.isEmpty()) null else api("login", org.json.JSONObject()
+                .put("username", user).put("password", online.getString("pass", "")), null)
+                .getString("token")
+            val link = api("download", org.json.JSONObject().put("file_id", id), token)
+                .getString("link")
+            val file = java.io.File(cacheDir, "online.srt")
+            java.net.URL(link).openStream().use { from ->
+                file.outputStream().use { from.copyTo(it) }
+            }
+            runOnUiThread {
+                if (!isDestroyed && video == started) askLanguage(Uri.fromFile(file))
+            }
+        }
     }
 
     // Translates an English .srt line by line on the phone, then shows the result
