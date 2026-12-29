@@ -8,6 +8,8 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+        // Filled from the GitHub secret OPENSUBTITLES_KEY while building
+        buildConfigField("String", "OS_KEY", "\"${System.getenv("OPENSUBTITLES_KEY") ?: ""}\"")
         // Phone processors only, so the APK is smaller
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
@@ -29,6 +31,7 @@ android {
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+    buildFeatures { buildConfig = true }
     lint { checkReleaseBuilds = false }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
