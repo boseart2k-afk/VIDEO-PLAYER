@@ -1001,12 +1001,12 @@ class PlayerActivity : Activity() {
 
     private fun addSubtitle() {
         popupBuilder().setTitle("Add subtitle")
-            .setItems(arrayOf("From phone", "Download online", "OpenSubtitles account")) { _, i ->
+            .setItems(arrayOf("From phone", "Download online", "Login (optional)")) { _, i ->
                 if (i == 0) {
                     picking = true
                     startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 2)
-                } else if (i == 1 && online.getString("key", "")!!.isNotEmpty()) searchBox()
+                } else if (i == 1) searchBox()
                 else account()
             }
             .show()
@@ -1025,16 +1025,14 @@ class PlayerActivity : Activity() {
             return input
         }
         val plain = android.text.InputType.TYPE_CLASS_TEXT
-        val key = field("API key", "key", plain)
         val user = field("Username", "user", plain)
         val pass = field("Password", "pass",
             plain or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
         popupBuilder().setTitle("OpenSubtitles.com account").setView(box)
             .setPositiveButton("Save") { _, _ ->
-                online.edit().putString("key", key.text.toString().trim())
-                    .putString("user", user.text.toString().trim())
+                online.edit().putString("user", user.text.toString().trim())
                     .putString("pass", pass.text.toString()).apply()
-                if (key.text.isNotBlank()) searchBox()
+                searchBox()
             }
             .setNegativeButton("Cancel", null).show()
     }
@@ -1045,7 +1043,7 @@ class PlayerActivity : Activity() {
         val web = link.openConnection() as java.net.HttpURLConnection
         web.connectTimeout = 15000
         web.readTimeout = 15000
-        web.setRequestProperty("Api-Key", online.getString("key", ""))
+        web.setRequestProperty("Api-Key", BuildConfig.OS_KEY)
         web.setRequestProperty("User-Agent", "VibePlay v1.0")
         web.setRequestProperty("Accept", "application/json")
         if (token != null) web.setRequestProperty("Authorization", "Bearer $token")
