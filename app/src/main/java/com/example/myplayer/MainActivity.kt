@@ -105,6 +105,12 @@ class MainActivity : Activity() {
         order.setPadding(dp(18), 0, 0, 0)
         order.setOnClickListener { chooseSort() }
         bar.addView(order)
+        val scan = ImageView(this)
+        scan.setImageDrawable(scanIcon())
+        scan.contentDescription = "Scan for videos"
+        scan.setPadding(dp(14), dp(8), 0, dp(8))
+        scan.setOnClickListener { scanVideos() }
+        bar.addView(scan, LinearLayout.LayoutParams(dp(38), dp(40)))
         val gear = text("⚙", 24f, Color.WHITE)
         gear.setPadding(dp(18), 0, 0, 0)
         gear.setOnClickListener { showSettings() }
@@ -301,6 +307,76 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             Toast.makeText(this, "Rename failed", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // Four corner brackets with a play triangle in the middle
+    private fun scanIcon() = object : android.graphics.drawable.Drawable() {
+        private val pen = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+        override fun draw(c: android.graphics.Canvas) {
+            val u = bounds.width() / 24f
+            c.save()
+            c.translate(bounds.left.toFloat(), bounds.exactCenterY() - 12 * u)
+            c.scale(u, u)
+            pen.color = Color.WHITE
+            pen.strokeWidth = 2f
+            pen.strokeCap = android.graphics.Paint.Cap.ROUND
+            pen.style = android.graphics.Paint.Style.STROKE
+            for ((x, dx) in listOf(3f to 5f, 21f to -5f))
+                for ((y, dy) in listOf(3f to 5f, 21f to -5f)) {
+                    c.drawLine(x, y, x + dx, y, pen)
+                    c.drawLine(x, y, x, y + dy, pen)
+                }
+            pen.style = android.graphics.Paint.Style.FILL
+            val play = android.graphics.Path()
+            play.moveTo(9.5f, 8f)
+            play.lineTo(16.5f, 12f)
+            play.lineTo(9.5f, 16f)
+            play.close()
+            c.drawPath(play, pen)
+            c.restore()
+        }
+
+        override fun setAlpha(alpha: Int) { pen.alpha = alpha }
+        override fun setColorFilter(filter: android.graphics.ColorFilter?) { pen.colorFilter = filter }
+        @Suppress("OVERRIDE_DEPRECATION")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    private var scanning = false
+
+    // Looks through the phone storage and asks Android to add any missed video
+    private fun scanVideos() {
+        if (scanning || !allowed()) return
+        scanning = true
+        Toast.makeText(this, "Scanning...", Toast.LENGTH_SHORT).show()
+        val before = videos.size
+        val context = applicationContext
+        Thread {
+            val root = android.os.Environment.getExternalStorageDirectory()
+            val kinds = setOf("mp4", "mkv", "avi", "mov", "webm", "flv", "3gp", "ts", "m4v",
+                "mpg", "mpeg", "wmv")
+            val paths = mutableListOf(root.absolutePath)
+            root.walkTopDown()
+                .onEnter { it == root || (!it.name.startsWith(".") && it.name != "Android") }
+                .forEach {
+                    if (it.isFile && it.extension.lowercase() in kinds) paths += it.absolutePath
+                }
+            val left = java.util.concurrent.atomic.AtomicInteger(paths.size)
+            android.media.MediaScannerConnection.scanFile(context, paths.toTypedArray(), null) { _, _ ->
+                if (left.decrementAndGet() == 0) runOnUiThread {
+                    scanning = false
+                    if (!isDestroyed) {
+                        load()
+                        show()
+                        val added = videos.size - before
+                        Toast.makeText(this,
+                            if (added > 0) "New videos found: $added" else "No new videos found",
+                            Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun chooseSort() {
