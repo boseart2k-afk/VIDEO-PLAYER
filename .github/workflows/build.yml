@@ -19,6 +19,8 @@ jobs:
           test -n "$KEY" || { echo "Secret KEYSTORE_BASE64 is missing"; exit 1; }
           echo "$KEY" | base64 -d > debug.keystore
       - run: gradle assembleRelease
+        env:
+          OPENSUBTITLES_KEY: ${{ secrets.OPENSUBTITLES_KEY }}
       - uses: actions/upload-artifact@v4
         with:
           name: MyPlayer-apk
